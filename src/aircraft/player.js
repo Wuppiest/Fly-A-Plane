@@ -2,9 +2,16 @@ import * as THREE from 'three';
 import { FlightModel } from './flightModel.js';
 import { InstrumentPanel } from './instruments.js';
 import { clamp } from '../util/noise.js';
+import { buildPilot, buildLights } from './exterior.js';
 
 const PHYS_DT = 1 / 240;
 const D = Math.PI / 180;
+const _m = new THREE.Matrix4();
+const _eye = new THREE.Vector3();
+const _tgt = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _off = new THREE.Vector3();
+const _g = {};
 
 function approach(v, target, rate, dt) {
   const d = target - v;
@@ -32,6 +39,20 @@ export class PlayerAircraft {
     this.headOffset = new THREE.Vector3();
     this.propAngle = 0;
     this.input = { elevator: 0, aileron: 0, rudder: 0 };
+    // third-person (chase) view: pilot figure + lights seen from outside
+    this.view = 'cockpit';
+    this.chase = { yaw: 0, pitch: 10 * D, dist: 1, q: new THREE.Quaternion(), ready: false };
+    this.pilot = buildPilot(spec);
+    root.add(this.pilot);
+    this.updateLights = buildLights(spec, root, parts);
+  }
+
+  /** 'cockpit' or 'chase' */
+  setView(mode) {
+    this.view = mode;
+    this.pilot.visible = mode === 'chase';
+    if (this.panel.hudMesh) this.panel.hudMesh.visible = mode !== 'chase';
+    this.chase.ready = false;
   }
 
   /** remove from the scene and free GPU buffers (when switching aircraft) */
@@ -44,7 +65,10 @@ export class PlayerAircraft {
     });
   }
 
-  resetView() { this.look.yaw = 0; this.look.pitch = -9 * D; this.wheelZoom = 0; }
+  resetView() {
+    this.look.yaw = 0; this.look.pitch = -9 * D; this.wheelZoom = 0;
+    this.chase.yaw = 0; this.chase.pitch = 10 * D; this.chase.dist = 1;
+  }
 
   handleInput(input, dt, settings) {
     const fm = this.fm, c = fm.controls;
@@ -88,7 +112,7 @@ export class PlayerAircraft {
     this.fm.updateState(dt);
   }
 
-  updateVisuals(dt, camera, input, settings, zoom) {
+  updateVisuals(dt, camera, input, settings, zoom, camFree = true) {
     const fm = this.fm, p = this.parts, c = fm.controls;
     this.model.position.copy(fm.pos);
     this.model.quaternion.copy(fm.quat);
@@ -104,13 +128,38 @@ export class PlayerAircraft {
     p.rudder.rotation.y = c.rudder * 0.4;
     if (p.tailWheel) p.tailWheel.rotation.y = c.rudder * 0.4;
     if (p.animate) p.animate(fm, c, dt);
+    // wheels roll with the ground speed and the struts compress
+    if (p.wheels) {
+      for (const w of p.wheels) {
+        const wh = fm.wheels.find((x) => x.name === w.name);
+        if (!wh) continue;
+        if (w.y0 === undefined) w.y0 = w.group.position.y;
+        if (!wh.contact) wh.spin *= Math.max(0, 1 - dt * 0.6); // free wheel slowly stops
+        w.group.rotation.x -= (wh.spin / w.r) * dt;
+        w.group.position.y = w.y0 + Math.min(wh.compression || 0, 0.18);
+      }
+    }
+    this.updateLights(dt);
+    if (this.pilot.visible) {
+      const h = this.pilot.userData.head;
+      h.rotation.y = approach(h.rotation.y, -c.aileron * 0.35 - c.rudder * 0.2, 1.5, dt);
+      h.rotation.x = approach(h.rotation.x, c.elevator * 0.12, 1, dt);
+    }
     // propeller: real blades at low rpm, translucent disc when spinning fast
     if (p.prop) {
       this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);
       p.prop.rotation.z = this.propAngle;
       const spin = clamp((fm.rpm - 500) / 900, 0, 1);
-      p.propDisc.material.opacity = spin * 0.035;
+      // from inside a faint disc; from outside a visible blur disc
+      p.propDisc.material.opacity = spin * (this.view === 'chase' ? 0.3 : 0.035);
       p.prop.visible = spin < 0.6;
+    }
+
+    if (this.view === 'chase') { this.updateChase(dt, camera, input, settings, zoom, camFree); return; }
+    if (camFree && camera.parent !== this.head) {
+      this.head.add(camera);
+      camera.position.set(0, 0, 0);
+      camera.quaternion.identity();
     }
 
     // ---------- head / camera ----------
@@ -139,6 +188,58 @@ export class PlayerAircraft {
     this.head.rotation.set(this.look.pitch, this.look.yaw, 0);
     const baseFov = settings.fov || 62;
     const targetFov = zoom ? baseFov * 0.45 : baseFov * (1 - (this.wheelZoom || 0) * 0.5);
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10);
+      camera.updateProjectionMatrix();
+    }
+    this.panel.update(fm, dt);
+  }
+
+  /** third-person camera: orbits the aircraft, follows it with some lag */
+  updateChase(dt, camera, input, settings, zoom, camFree) {
+    const fm = this.fm, ch = this.chase;
+    if (input) {
+      const [dx, dy, wheel] = input.takeMouse();
+      const s = 0.0028 * (settings.mouseSens || 1);
+      ch.yaw -= dx * s;
+      ch.yaw = Math.atan2(Math.sin(ch.yaw), Math.cos(ch.yaw)); // full circle
+      ch.pitch = clamp(ch.pitch + dy * s * (settings.invertY ? -1 : 1), -60 * D, 80 * D);
+      ch.dist = clamp(ch.dist * (1 + wheel * 0.12), 0.45, 3.5);
+      if (input.key('ArrowLeft')) ch.yaw += 1.6 * dt;
+      if (input.key('ArrowRight')) ch.yaw -= 1.6 * dt;
+    }
+    if (!camFree) return; // crash camera owns the camera
+    if (camera.parent !== this.model.parent) this.model.parent.add(camera);
+    // the camera frame trails the aircraft attitude (smooth in rolls/loops)
+    if (!ch.ready) { ch.q.copy(fm.quat); ch.ready = true; }
+    else ch.q.slerp(fm.quat, 1 - Math.exp(-dt * 3.5));
+    // never closer than the wing tips, so the camera can't end up inside a wing
+    const dist = Math.max((this.spec.chaseDist || 14) * ch.dist, this.spec.aero.b * 0.85);
+    // +Z is behind the aircraft
+    _off.set(Math.sin(ch.yaw) * Math.cos(ch.pitch), Math.sin(ch.pitch), Math.cos(ch.yaw) * Math.cos(ch.pitch)).multiplyScalar(dist);
+    _off.y += dist * 0.08;
+    _off.applyQuaternion(ch.q);
+    _eye.copy(fm.pos).add(_off);
+    _tgt.set(0, dist * 0.08, 0).applyQuaternion(ch.q).add(fm.pos);
+    // stay above the ground / water
+    const gnd = this.world.groundAt(_eye.x, _eye.z, _g).h + 1.2;
+    if (_eye.y < gnd) _eye.y = gnd;
+    _up.set(0, 1, 0).applyQuaternion(ch.q);
+    // keep the horizon calmer: lean the camera's up vector towards world up
+    _up.lerp(THREE.Object3D.DEFAULT_UP, 0.35).normalize();
+    // engine / ground rumble and crash shake
+    const st = fm.state;
+    const rough = st.onGround ? Math.min(1, st.groundSpeedMs / 25) * (st.surface === 'asphalt' ? 0.25 : 1) : 0;
+    const t = performance.now() * 0.001;
+    const vib = rough * 0.03 + this.shake * 0.15;
+    this.shake = Math.max(0, this.shake - dt * 0.6);
+    _eye.x += Math.sin(t * 37) * vib;
+    _eye.y += Math.sin(t * 53 + 1) * vib;
+    camera.position.copy(_eye);
+    _m.lookAt(_eye, _tgt, _up);
+    camera.quaternion.setFromRotationMatrix(_m);
+    const baseFov = settings.fov || 62;
+    const targetFov = zoom ? baseFov * 0.45 : baseFov;
     if (Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 10);
       camera.updateProjectionMatrix();

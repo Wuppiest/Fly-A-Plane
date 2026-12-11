@@ -4,7 +4,7 @@
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
 import { paint, paintByNormal } from '../util/geo.js';
-import { add, box, beam, frustum, sideExtrude, vcMat } from './modelkit.js';
+import { add, box, beam, frustum, sideExtrude, vcMat, wheel } from './modelkit.js';
 
 const D = Math.PI / 180;
 
@@ -16,6 +16,9 @@ export const PIPER_CUB = {
   mass: 500,
   inertia: [950, 1450, 820], // pitch, yaw, roll
   eye: [0, 0.5, 0.14],
+  chaseDist: 12,
+  pilot: { suit: '#8a5a3a', helmet: '#5a3e26' },
+  lights: { left: [-5.52, 0.985, 0.35], right: [5.52, 0.985, 0.35], tail: [0, 0.7, 0.43], tailOnRudder: true, strobes: false },
   aero: {
     S: 16.6, b: 10.74, c: 1.6,
     CL0: 0.32, CLa: 4.6, CLflap: 0, alphaStall: 15 * D, alphaStallNeg: 12 * D, flapStallReduce: 0,
@@ -207,14 +210,14 @@ export function buildCubModel({ interior = true, livery = 0 } = {}) {
     beam(root, [s * 0.28, -0.72, -0.8], [s * 0.86, -0.92, -0.55], 0.035, 0.035, COLORS.metal);
     beam(root, [s * 0.28, -0.72, -0.25], [s * 0.86, -0.92, -0.55], 0.035, 0.035, COLORS.metal);
     beam(root, [s * 0.04, -0.78, -0.55], [s * 0.86, -0.92, -0.55], 0.03, 0.03, COLORS.metal);
-    add(root, new THREE.CylinderGeometry(0.23, 0.23, 0.14, 10).rotateZ(Math.PI / 2), COLORS.tire, s * 0.9, -0.92, -0.55);
-    add(root, new THREE.CylinderGeometry(0.1, 0.1, 0.145, 8).rotateZ(Math.PI / 2), COLORS.yellowDark, s * 0.9, -0.92, -0.55);
+    parts.wheels = parts.wheels || [];
+    parts.wheels.push({ name: s < 0 ? 'left' : 'right', r: 0.23, group: wheel(root, 0.23, 0.14, s * 0.9, -0.92, -0.55, COLORS.tire, COLORS.yellowDark) });
   }
   beam(root, [0, 0.08, 4.12], [0, -0.03, 4.3], 0.04, 0.012, COLORS.black);
   const tw = new THREE.Group();
   tw.position.set(0, -0.03, 4.3);
   root.add(tw);
-  add(tw, new THREE.CylinderGeometry(0.07, 0.07, 0.05, 8).rotateZ(Math.PI / 2), COLORS.tire, 0, 0, 0.02);
+  parts.wheels.push({ name: 'tail', r: 0.07, group: wheel(tw, 0.07, 0.05, 0, 0, 0.02, COLORS.tire, COLORS.metal, 8) });
   parts.tailWheel = tw;
 
   if (interior) buildInterior(root, parts, body);

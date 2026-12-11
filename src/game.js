@@ -164,6 +164,7 @@ export class Game {
     this.camera.position.set(0, 0, 0);
     this.camera.quaternion.identity();
     this.player.fm.assist = settings.assist !== false;
+    this.player.setView(this.viewMode || 'cockpit');
   }
 
   startFlight(cfg) {
@@ -337,6 +338,12 @@ export class Game {
           efb.showFlash(fm.controls.parkingBrake ? 'Parkbremse gesetzt' : 'Parkbremse gelöst', 2);
           break;
         case 'KeyV': this.player.resetView(); break;
+        case 'KeyK':
+          // cockpit <-> third person
+          this.viewMode = this.player.view === 'chase' ? 'cockpit' : 'chase';
+          this.player.setView(this.viewMode);
+          this.audio.click();
+          break;
         case 'KeyR': if (fm.crashed) this.restart(); break;
         case 'Escape': this.pause(); break;
         default: break;
@@ -406,7 +413,7 @@ export class Game {
       // the explosion keeps burning behind the crash screen
       if (this.crashCam) this.updateCrash(dt);
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
-      p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom);
+      p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);
       this.world.sky.update(this.camera, p.fm.pos);
     } else if (this.state === 'menu') {
       cam = this.menuCam;

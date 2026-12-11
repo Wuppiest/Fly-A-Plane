@@ -19,6 +19,7 @@ const CONTROLS = [
   ['Maus', 'Umschauen (Klick ins Bild fängt die Maus)'],
   ['Rechte Maustaste / C', 'Zoom (Instrumente ablesen)'],
   ['Mausrad', 'Stufenloser Zoom'],
+  ['K', 'Kamera: Cockpit / Außenansicht'],
   ['V', 'Blick zentrieren'],
   ['Esc', 'Pause / Menü'],
   ['iPad: wischen', 'Umschauen'],

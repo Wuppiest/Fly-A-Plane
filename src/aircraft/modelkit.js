@@ -154,3 +154,16 @@ export function hinged(parent, geo, material, a, b) {
   pivot.add(m);
   return pivot;
 }
+/**
+ * Wheel that can spin: a group at the axle with tyre, hub and a spoke bar
+ * (so the rotation is visible from outside). The group's rotation.x rolls it.
+ */
+export function wheel(parent, r, w, x, y, z, tire, hub, segs = 10) {
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  parent.add(g);
+  add(g, new THREE.CylinderGeometry(r, r, w, segs).rotateZ(Math.PI / 2), tire);
+  add(g, new THREE.CylinderGeometry(r * 0.45, r * 0.45, w + 0.01, 8).rotateZ(Math.PI / 2), hub);
+  box(g, w + 0.024, r * 1.5, r * 0.22, hub, 0, 0, 0);
+  return g;
+}

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { paintByNormal } from '../util/geo.js';
 import {
-  add, box, beam, mat, vcMat, loft, ringFromHalf, uRingFromHalf, surface, hinged, PROFILE_WEDGE,
+  add, box, beam, mat, vcMat, loft, ringFromHalf, uRingFromHalf, surface, hinged, PROFILE_WEDGE, wheel,
 } from './modelkit.js';
 
 const D = Math.PI / 180;
@@ -18,6 +18,9 @@ export const RAPTOR = {
   mass: 25000, // with half the fuel; ~28.7 t full
   inertia: [230000, 260000, 40000], // pitch, yaw, roll
   eye: [0, 1.1, -4.9],
+  chaseDist: 24,
+  pilot: { suit: '#5c6448', helmet: '#e8e8e4', visor: '#1a1a22', gloves: '#2a2a2a' },
+  lights: { left: [-6.82, -0.02, 3.3], right: [6.82, -0.02, 3.3], tail: [0, 0.15, 9.35] },
   gLimit: 13, // the airframe breaks beyond this (only reachable without the flight assist)
   // fly-by-wire limits (active with the flight assist)
   fbw: { pMax: 240 * D, qMax: 26 * D, gMax: 9, gMin: -3, alphaMax: 26 * D },
@@ -240,8 +243,7 @@ export function buildRaptorModel({ interior = false } = {}) {
     root.add(g);
     beam(g, [0, 0, 0], [0, -1.26, 0], 0.11, 0.11, gearMat);
     beam(g, [0, -0.3, -0.25], [0, -0.05, 0.05], 0.05, 0.05, gearMat);
-    add(g, new THREE.CylinderGeometry(0.31, 0.31, 0.22, 10).rotateZ(Math.PI / 2), tireMat, 0, -1.26, 0);
-    add(g, new THREE.CylinderGeometry(0.15, 0.15, 0.225, 8).rotateZ(Math.PI / 2), gearMat, 0, -1.26, 0);
+    parts.wheels = [{ name: 'nose', r: 0.31, group: wheel(g, 0.31, 0.22, 0, -1.26, 0, tireMat, gearMat) }];
     parts.gear.push({ group: g, retract: (k) => { g.rotation.x = k * 1.5; } });
     for (const s of [-1, 1]) {
       const door = new THREE.Group();
@@ -258,8 +260,7 @@ export function buildRaptorModel({ interior = false } = {}) {
     root.add(g);
     beam(g, [0, 0, 0], [s * 0.35, -1.0, 0], 0.14, 0.14, gearMat);
     beam(g, [0, -0.2, -0.45], [s * 0.2, -0.6, 0], 0.06, 0.06, gearMat);
-    add(g, new THREE.CylinderGeometry(0.48, 0.48, 0.3, 12).rotateZ(Math.PI / 2), tireMat, s * 0.35, -1.0, 0);
-    add(g, new THREE.CylinderGeometry(0.24, 0.24, 0.305, 8).rotateZ(Math.PI / 2), gearMat, s * 0.35, -1.0, 0);
+    parts.wheels.push({ name: s < 0 ? 'left' : 'right', r: 0.48, group: wheel(g, 0.48, 0.3, s * 0.35, -1.0, 0, tireMat, gearMat, 12) });
     parts.gear.push({ group: g, retract: (k) => { g.rotation.z = -s * k * 1.45; } });
     const door = new THREE.Group();
     door.position.set(s * 1.72, -0.7, 1.2);

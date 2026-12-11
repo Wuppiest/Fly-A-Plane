@@ -2,7 +2,7 @@
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
 import { paint, paintByNormal } from '../util/geo.js';
-import { mat, vcMat, add, box, beam, frustum, sideExtrude } from './modelkit.js';
+import { mat, vcMat, add, box, beam, frustum, sideExtrude, wheel } from './modelkit.js';
 import { flapRowY } from './instruments.js';
 
 const D = Math.PI / 180;
@@ -15,6 +15,8 @@ export const CESSNA_172 = {
   mass: 1050,
   inertia: [1825, 2667, 1285], // pitch, yaw, roll
   eye: [-0.27, 0.62, 0.32],
+  chaseDist: 13,
+  lights: { left: [-5.5, 0.98, 0.3], right: [5.5, 0.98, 0.3], tail: [0, 0.34, 0.44], tailOnRudder: true, beacon: [0, 2.0, 5.2] },
   aero: {
     S: 16.2, b: 11.0, c: 1.49,
     CL0: 0.28, CLa: 4.9, CLflap: 0.72, alphaStall: 15.5 * D, alphaStallNeg: 12 * D, flapStallReduce: 2 * D,
@@ -164,14 +166,13 @@ export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
   // ---------------- landing gear ----------------
   for (const s of [-1, 1]) {
     beam(root, [s * 0.5, -0.6, 0.45], [s * 1.2, -1.0, 0.45], 0.05, 0.09, COLORS.metal);
-    add(root, new THREE.CylinderGeometry(0.25, 0.25, 0.14, 10).rotateZ(Math.PI / 2), COLORS.tire, s * 1.25, -1.0, 0.45);
-    add(root, new THREE.CylinderGeometry(0.11, 0.11, 0.15, 8).rotateZ(Math.PI / 2), COLORS.metal, s * 1.25, -1.0, 0.45);
+    parts.wheels = parts.wheels || [];
+    parts.wheels.push({ name: s < 0 ? 'left' : 'right', r: 0.25, group: wheel(root, 0.25, 0.14, s * 1.25, -1.0, 0.45, COLORS.tire, COLORS.metal) });
     const pant = add(root, new THREE.SphereGeometry(1, 8, 5), stripeCol === COLORS.stripe ? COLORS.white : COLORS.white, s * 1.25, -0.93, 0.42);
     pant.scale.set(0.12, 0.2, 0.55);
   }
   add(root, new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), COLORS.chrome, 0, -0.78, -1.75);
-  add(root, new THREE.CylinderGeometry(0.2, 0.2, 0.12, 10).rotateZ(Math.PI / 2), COLORS.tire, 0, -1.05, -1.75);
-  add(root, new THREE.CylinderGeometry(0.09, 0.09, 0.13, 8).rotateZ(Math.PI / 2), COLORS.metal, 0, -1.05, -1.75);
+  parts.wheels.push({ name: 'nose', r: 0.2, group: wheel(root, 0.2, 0.12, 0, -1.05, -1.75, COLORS.tire, COLORS.metal) });
   const npant = add(root, new THREE.SphereGeometry(1, 8, 5), COLORS.white, 0, -0.98, -1.77);
   npant.scale.set(0.1, 0.17, 0.42);
 

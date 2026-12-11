@@ -288,5 +288,6 @@ export function layoutJet(panel, spec, world, mapImage) {
   panel.placeEfb([-0.4, 0.84, -5.32], [-0.5, 0.6], 0.72);
   const hud = buildHud(spec, panel);
   panel.cp.add(hud.mesh);
+  panel.hudMesh = hud.mesh;
   panel.list.push(hud);
 }

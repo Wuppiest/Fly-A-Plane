@@ -1,8 +1,9 @@
 # Fly A Plane – Open-World-Flugsimulator (Test-Version 0.1)
 
-Low-Poly-Flugsimulator im Browser (Three.js). Reine First-Person-Sicht: Es gibt im Flug
-keine Bildschirm-Einblendungen – alle Informationen liest du an den Instrumenten im Cockpit,
-am GPS und am Tablet an der Frontscheibe ab.
+Low-Poly-Flugsimulator im Browser (Three.js). Es gibt im Flug keine Bildschirm-Einblendungen –
+alle Informationen liest du an den Instrumenten im Cockpit, am GPS und am Tablet an der
+Frontscheibe ab. Mit **K** wechselst du zwischen Cockpit und Außenansicht (Verfolgerkamera,
+frei um das Flugzeug drehbar).
 
 ## Starten
 
@@ -59,6 +60,7 @@ npm run build   # erzeugt dist/game.js
 | Maus | Umschauen (Klick ins Bild fängt die Maus) |
 | Rechte Maustaste / C, Mausrad | Zoom |
 | Pfeil ← / → | Kopf drehen |
+| K | Kamera wechseln: Cockpit / Außenansicht (Maus/Wischen: um das Flugzeug kreisen, Mausrad/Pinch: Abstand) |
 | V | Blick zentrieren |
 | Esc | Pause |
 | iPad: wischen | Umschauen |
