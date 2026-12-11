@@ -1,0 +1,639 @@
+// Readable cockpit instruments drawn onto canvases that are mapped onto the
+// 3D panel. Layering in z (towards the pilot): panel face -0.400, dial -0.398,
+// bezel ring -0.401..-0.389, screens -0.390 in front of their -0.392 frames.
+import * as THREE from 'three';
+import { canvasTexture } from '../util/geo.js';
+import { clamp } from '../util/noise.js';
+import { HALF, WORLD_SIZE } from '../world/terrain.js';
+
+const PANEL_Z = -0.4;
+const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
+const MONO = '"Consolas", "DejaVu Sans Mono", "Courier New", monospace';
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+function rad(deg) { return ((deg - 90) * Math.PI) / 180; } // 0deg = 12 o'clock, clockwise
+function polar(cx, cy, r, deg) { const a = rad(deg); return [cx + Math.cos(a) * r, cy + Math.sin(a) * r]; }
+function tick(ctx, cx, cy, r1, r2, deg, w, color = '#fff') {
+  const [x1, y1] = polar(cx, cy, r1, deg), [x2, y2] = polar(cx, cy, r2, deg);
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function arc(ctx, cx, cy, r, d0, d1, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(cx, cy, r, rad(d0), rad(d1)); ctx.stroke();
+}
+function label(ctx, text, x, y, size, color = '#fff', weight = 'bold', font = FONT) {
+  ctx.fillStyle = color; ctx.font = `${weight} ${size}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x, y);
+}
+function needle(ctx, cx, cy, deg, len, width, color = '#f4f4f4', tail = 18) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((deg * Math.PI) / 180);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(-width / 2, tail);
+  ctx.lineTo(-width / 2, -len + width * 1.5);
+  ctx.lineTo(0, -len);
+  ctx.lineTo(width / 2, -len + width * 1.5);
+  ctx.lineTo(width / 2, tail);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+function hub(ctx, cx, cy, r = 9) {
+  ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#555'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2); ctx.fill();
+}
+function face(ctx, s) {
+  ctx.fillStyle = '#121314';
+  ctx.fillRect(0, 0, s, s);
+  const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.1, s / 2, s / 2, s / 2);
+  g.addColorStop(0, '#1d1f22'); g.addColorStop(1, '#0c0d0e');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2); ctx.fill();
+}
+
+class CanvasDisplay {
+  constructor(w, h, meshW, meshH, { round = false, emissive = 0.55 } = {}) {
+    this.canvas = makeCanvas(w, h);
+    this.ctx = this.canvas.getContext('2d');
+    this.texture = canvasTexture(this.canvas);
+    const geo = round ? new THREE.CircleGeometry(meshW / 2, 40) : new THREE.PlaneGeometry(meshW, meshH);
+    const mat = new THREE.MeshLambertMaterial({ map: this.texture, emissive: '#ffffff', emissiveMap: this.texture, emissiveIntensity: emissive });
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.receiveShadow = true;
+    this.static = null;
+  }
+  bakeStatic(fn) {
+    this.static = makeCanvas(this.canvas.width, this.canvas.height);
+    fn(this.static.getContext('2d'), this.canvas.width, this.canvas.height);
+  }
+  begin() {
+    if (this.static) this.ctx.drawImage(this.static, 0, 0);
+    return this.ctx;
+  }
+  end() { this.texture.needsUpdate = true; }
+}
+
+// ---------------------------------------------------------------- gauges
+const S = 256, C = S / 2;
+
+function asiAngle(kt) {
+  kt = clamp(kt, 0, 205);
+  return kt < 40 ? 10 + kt * 0.75 : 40 + (kt - 40) * 1.875;
+}
+
+function buildAsi(vs) {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    arc(ctx, C, C, 104, asiAngle(vs.vs0 - 7), asiAngle(vs.vfe), 9, '#f5f5f5');
+    arc(ctx, C, C, 113, asiAngle(vs.vs1 - 4), asiAngle(vs.vno), 9, '#2fb24c');
+    arc(ctx, C, C, 113, asiAngle(vs.vno), asiAngle(vs.vne), 9, '#f2c230');
+    tick(ctx, C, C, 96, 120, asiAngle(vs.vne), 5, '#e0322b');
+    for (let k = 40; k <= 200; k += 5) tick(ctx, C, C, k % 10 ? 108 : 100, 120, asiAngle(k), k % 10 ? 2 : 3);
+    for (let k = 40; k <= 200; k += 20) {
+      const [x, y] = polar(C, C, 78, asiAngle(k));
+      label(ctx, String(k), x, y, 21);
+    }
+    label(ctx, 'AIRSPEED', C, C - 32, 13, '#ddd');
+    label(ctx, 'KNOTS', C, C + 36, 14, '#ddd');
+  });
+  d.update = (st) => {
+    const ctx = d.begin();
+    needle(ctx, C, C, asiAngle(st.iasKt), 112, 9);
+    hub(ctx, C, C);
+    d.end();
+  };
+  return d;
+}
+
+function buildAlt() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    for (let i = 0; i < 50; i++) tick(ctx, C, C, i % 5 ? 108 : 96, 120, i * 7.2, i % 5 ? 2 : 4);
+    for (let i = 0; i < 10; i++) { const [x, y] = polar(C, C, 78, i * 36); label(ctx, String(i), x, y, 26); }
+    label(ctx, 'ALT', C, C - 38, 14, '#ddd');
+    label(ctx, '100 FEET', C, C + 50, 11, '#ddd');
+    ctx.fillStyle = '#000'; ctx.fillRect(C + 38, C - 11, 54, 22);
+    ctx.strokeStyle = '#666'; ctx.lineWidth = 2; ctx.strokeRect(C + 38, C - 11, 54, 22);
+    label(ctx, '29.92', C + 65, C + 1, 15, '#eee', 'normal', MONO);
+  });
+  d.update = (st) => {
+    const ctx = d.begin();
+    const a = Math.max(-1000, st.altFt);
+    needle(ctx, C, C, (a / 100000) * 360, 116, 3, '#e8e8e8', 0); // 10 000 ft pointer
+    needle(ctx, C, C, (a / 10000) * 360, 68, 13, '#f4f4f4', 14);
+    needle(ctx, C, C, (a / 1000) * 360, 110, 7, '#f4f4f4', 20);
+    hub(ctx, C, C);
+    d.end();
+  };
+  return d;
+}
+
+function vsiAngle(fpm) { return 270 + clamp(fpm / 2000, -1, 1) * 170; }
+function buildVsi() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    for (let f = -2000; f <= 2000; f += 100) tick(ctx, C, C, f % 500 ? 108 : 96, 120, vsiAngle(f), f % 500 ? 2 : 4);
+    for (const f of [0, 5, 10, 15, 20]) {
+      for (const sg of f ? [-1, 1] : [1]) {
+        const [x, y] = polar(C, C, 80, vsiAngle(sg * f * 100));
+        label(ctx, String(f), x, y, 22);
+      }
+    }
+    label(ctx, 'UP', C - 46, C - 24, 13, '#ddd');
+    label(ctx, 'DOWN', C - 46, C + 26, 13, '#ddd');
+    label(ctx, 'VERTICAL SPEED', C + 18, C - 22, 10, '#ccc');
+    label(ctx, '100 FT/MIN', C + 22, C + 22, 10, '#ccc');
+  });
+  d.update = (st) => {
+    const ctx = d.begin();
+    needle(ctx, C, C, vsiAngle(st.vsLag), 112, 9);
+    hub(ctx, C, C);
+    d.end();
+  };
+  return d;
+}
+
+function buildAttitude() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true, emissive: 0.6 });
+  const ppd = 3.2;
+  d.update = (st) => {
+    const ctx = d.ctx;
+    ctx.clearRect(0, 0, S, S);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(C, C, C, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(C, C);
+    ctx.rotate((-st.roll * Math.PI) / 180);
+    const off = clamp(st.pitch, -40, 40) * ppd;
+    ctx.fillStyle = '#3d8fd9'; ctx.fillRect(-300, -600 + off, 600, 600);
+    ctx.fillStyle = '#8c5a2e'; ctx.fillRect(-300, off, 600, 600);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-300, off); ctx.lineTo(300, off); ctx.stroke();
+    ctx.lineWidth = 2;
+    for (let p = -30; p <= 30; p += 5) {
+      if (!p) continue;
+      const y = off - p * ppd;
+      const w = p % 10 ? 16 : 32;
+      ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(w, y); ctx.stroke();
+      if (!(p % 10)) { label(ctx, String(Math.abs(p)), -w - 14, y, 13); label(ctx, String(Math.abs(p)), w + 14, y, 13); }
+    }
+    // bank pointer on the rotating card
+    ctx.fillStyle = '#f5f5f5';
+    ctx.beginPath(); ctx.moveTo(0, -96); ctx.lineTo(-9, -80); ctx.lineTo(9, -80); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    // fixed bank scale on the case
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 26; ctx.beginPath(); ctx.arc(C, C, C - 13, 0, Math.PI * 2); ctx.stroke();
+    for (const b of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+      const big = b === 0 || Math.abs(b) === 30 || Math.abs(b) === 60;
+      tick(ctx, C, C, big ? 102 : 108, 124, b, big ? 4 : 2.5, b === 0 ? '#f39c12' : '#fff');
+    }
+    // fixed aircraft symbol
+    ctx.strokeStyle = '#f39c12'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(C - 62, C); ctx.lineTo(C - 22, C); ctx.lineTo(C - 12, C + 10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(C + 62, C); ctx.lineTo(C + 22, C); ctx.lineTo(C + 12, C + 10); ctx.stroke();
+    ctx.fillStyle = '#f39c12'; ctx.beginPath(); ctx.arc(C, C, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.lineCap = 'butt';
+    d.end();
+  };
+  return d;
+}
+
+function buildHeading() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  const card = makeCanvas(S, S);
+  {
+    const ctx = card.getContext('2d');
+    face(ctx, S);
+    const names = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' };
+    for (let h = 0; h < 360; h += 5) tick(ctx, C, C, h % 10 ? 110 : 100, 122, h, h % 10 ? 2 : 3);
+    for (let h = 0; h < 360; h += 30) {
+      const [x, y] = polar(C, C, 82, h);
+      ctx.save(); ctx.translate(x, y); ctx.rotate((h * Math.PI) / 180);
+      label(ctx, names[h] || String(h / 10), 0, 0, names[h] ? 26 : 21, names[h] ? '#fff' : '#ddd');
+      ctx.restore();
+    }
+  }
+  d.update = (st) => {
+    const ctx = d.ctx;
+    ctx.save(); ctx.translate(C, C); ctx.rotate((-st.hdg * Math.PI) / 180); ctx.drawImage(card, -C, -C); ctx.restore();
+    // case markings
+    for (const a of [45, 90, 135, 180, 225, 270, 315]) tick(ctx, C, C, 118, 127, a, 4, '#f39c12');
+    ctx.fillStyle = '#f39c12'; ctx.beginPath(); ctx.moveTo(C, 30); ctx.lineTo(C - 9, 12); ctx.lineTo(C + 9, 12); ctx.closePath(); ctx.fill();
+    // aircraft silhouette
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillRect(C - 4, C - 40, 8, 66);
+    ctx.fillRect(C - 38, C - 12, 76, 9);
+    ctx.fillRect(C - 16, C + 18, 32, 7);
+    d.end();
+  };
+  return d;
+}
+
+function buildTurnCoordinator() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    // level marks (9 / 3 o'clock) and standard-rate marks (20 deg below)
+    tick(ctx, C, C, 92, 120, 270, 5); tick(ctx, C, C, 92, 120, 90, 5);
+    tick(ctx, C, C, 92, 120, 250, 5); tick(ctx, C, C, 92, 120, 110, 5);
+    label(ctx, 'L', 52, 160, 20); label(ctx, 'R', S - 52, 160, 20);
+    label(ctx, 'TURN COORDINATOR', C, 46, 11, '#ddd');
+    label(ctx, '2 MIN', C, 214, 12, '#ddd');
+    label(ctx, 'NO PITCH INFORMATION', C, 232, 8, '#aaa', 'normal');
+    // inclinometer tube
+    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 26;
+    ctx.beginPath(); ctx.arc(C, -40, 220, Math.PI / 2 - 0.36, Math.PI / 2 + 0.36); ctx.stroke();
+    ctx.strokeStyle = '#2a2a2a'; ctx.lineWidth = 22;
+    ctx.beginPath(); ctx.arc(C, -40, 220, Math.PI / 2 - 0.355, Math.PI / 2 + 0.355); ctx.stroke();
+    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 2;
+    for (const x of [-16, 16]) { ctx.beginPath(); ctx.moveTo(C + x, 166); ctx.lineTo(C + x, 192); ctx.stroke(); }
+  });
+  d.update = (st, fm) => {
+    const ctx = d.begin();
+    const rollRate = -fm.omega.z * 57.3;
+    const a = clamp((st.turnRate / 3) * 20 + rollRate * 0.08, -32, 32);
+    // ball
+    const ang = Math.PI / 2 - clamp(st.ball, -1, 1) * 0.3;
+    const bx = C + Math.cos(ang) * 220, by = -40 + Math.sin(ang) * 220;
+    ctx.fillStyle = '#0b0b0b'; ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#444'; ctx.beginPath(); ctx.arc(bx - 3, by - 3, 3, 0, Math.PI * 2); ctx.fill();
+    // aircraft
+    ctx.save(); ctx.translate(C, C + 6); ctx.rotate((a * Math.PI) / 180);
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillRect(-92, -4, 184, 8);
+    ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(-3, -30, 6, 22);
+    ctx.fillRect(-20, -32, 40, 5);
+    ctx.restore();
+    d.end();
+  };
+  return d;
+}
+
+function rpmAngle(rpm) { return -125 + clamp(rpm / 3500, 0, 1) * 250; }
+function buildTach() {
+  const d = new CanvasDisplay(S, S, 0.076, 0.076, { round: true });
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    arc(ctx, C, C, 112, rpmAngle(2100), rpmAngle(2700), 10, '#2fb24c');
+    tick(ctx, C, C, 98, 122, rpmAngle(2700), 5, '#e0322b');
+    for (let r = 0; r <= 3500; r += 100) tick(ctx, C, C, r % 500 ? 110 : 98, 122, rpmAngle(r), r % 500 ? 2 : 3.5);
+    for (let r = 0; r <= 35; r += 5) { const [x, y] = polar(C, C, 76, rpmAngle(r * 100)); label(ctx, String(r), x, y, 23); }
+    label(ctx, 'RPM', C, C - 34, 15, '#ddd');
+    label(ctx, 'x100', C, C + 34, 12, '#bbb');
+    ctx.fillStyle = '#000'; ctx.fillRect(C - 34, C + 52, 68, 20);
+    label(ctx, '1127.4', C, C + 62, 14, '#eee', 'normal', MONO);
+  });
+  d.update = (st) => {
+    const ctx = d.begin();
+    needle(ctx, C, C, rpmAngle(st.rpm), 112, 9);
+    hub(ctx, C, C);
+    d.end();
+  };
+  return d;
+}
+
+function buildEngineCluster() {
+  const W = 256, H = 228;
+  const d = new CanvasDisplay(W, H, 0.09, 0.08);
+  const rows = [
+    { key: 'fuelL', label: 'FUEL L', min: 0, max: 26.5, green: [5, 26.5], unit: 'GAL' },
+    { key: 'fuelR', label: 'FUEL R', min: 0, max: 26.5, green: [5, 26.5], unit: 'GAL' },
+    { key: 'oilT', label: 'OIL °F', min: 75, max: 250, green: [100, 245], unit: '' },
+    { key: 'oilP', label: 'OIL PSI', min: 0, max: 115, green: [50, 90], unit: '' },
+  ];
+  const x0 = 96, x1 = 236;
+  d.bakeStatic((ctx) => {
+    ctx.fillStyle = '#121314'; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = '#555'; ctx.lineWidth = 4; ctx.strokeRect(2, 2, W - 4, H - 4);
+    rows.forEach((r, i) => {
+      const y = 34 + i * 52;
+      ctx.fillStyle = '#ddd'; ctx.font = `bold 18px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(r.label, 12, y);
+      ctx.fillStyle = '#333'; ctx.fillRect(x0, y - 5, x1 - x0, 10);
+      const gx0 = x0 + ((r.green[0] - r.min) / (r.max - r.min)) * (x1 - x0);
+      const gx1 = x0 + ((r.green[1] - r.min) / (r.max - r.min)) * (x1 - x0);
+      ctx.fillStyle = '#2fb24c'; ctx.fillRect(gx0, y - 5, gx1 - gx0, 10);
+      if (r.key.startsWith('fuel')) { ctx.fillStyle = '#e0322b'; ctx.fillRect(x0, y - 5, gx0 - x0, 10); }
+      ctx.fillStyle = '#ddd';
+      for (let k = 0; k <= 4; k++) ctx.fillRect(x0 + (k * (x1 - x0)) / 4 - 1, y + 6, 2, 8);
+    });
+  });
+  d.update = (st, fm) => {
+    const ctx = d.begin();
+    const running = fm.engineRunning;
+    const vals = {
+      fuelL: fm.fuel.left, fuelR: fm.fuel.right,
+      oilT: running ? 120 + (fm.rpm / 2700) * 75 : 95,
+      oilP: running ? 30 + Math.min(1, fm.rpm / 1800) * 45 : 0,
+    };
+    rows.forEach((r, i) => {
+      const y = 34 + i * 52;
+      const x = x0 + clamp((vals[r.key] - r.min) / (r.max - r.min), 0, 1) * (x1 - x0);
+      ctx.fillStyle = '#f4f4f4';
+      ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x - 8, y - 16); ctx.lineTo(x + 8, y - 16); ctx.closePath(); ctx.fill();
+    });
+    d.end();
+  };
+  return d;
+}
+
+function buildAnnunciator() {
+  const W = 512, H = 72;
+  const d = new CanvasDisplay(W, H, 0.17, 0.024, { emissive: 0.9 });
+  const cells = [
+    { t: 'PARK BRK', col: '#ffb020', on: (st, fm) => fm.controls.parkingBrake },
+    { t: 'OIL PRESS', col: '#ff3b30', on: (st, fm) => !fm.engineRunning },
+    { t: 'LOW FUEL', col: '#ffb020', on: (st, fm) => fm.fuel.left + fm.fuel.right < 8 },
+    { t: 'STALL', col: '#ff3b30', on: (st) => st.stall },
+  ];
+  let last = '';
+  d.update = (st, fm) => {
+    const states = cells.map((c) => c.on(st, fm));
+    const key = states.join();
+    if (key === last) return;
+    last = key;
+    const ctx = d.ctx;
+    ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, 0, W, H);
+    cells.forEach((c, i) => {
+      const x = 6 + i * 126;
+      ctx.fillStyle = states[i] ? c.col : '#2a2a2a';
+      ctx.fillRect(x, 8, 118, H - 16);
+      label(ctx, c.t, x + 59, H / 2 + 1, 22, states[i] ? '#111' : '#5a5a5a');
+    });
+    d.end();
+  };
+  return d;
+}
+
+function buildFlapScale(spec) {
+  const W = 64, H = 112;
+  const d = new CanvasDisplay(W, H, 0.04, 0.07);
+  const labels = spec.flaps.labels;
+  d.update = (st, fm) => {
+    const ctx = d.ctx;
+    ctx.fillStyle = '#2f3237'; ctx.fillRect(0, 0, W, H);
+    labels.forEach((l, i) => {
+      const y = 14 + i * 28;
+      label(ctx, l.replace('°', ''), 26, y, 15, '#e8e8e8');
+    });
+    // actual flap position pointer
+    const max = spec.flaps.positions[spec.flaps.positions.length - 1];
+    const y = 14 + (fm.flapsDeg / max) * 84;
+    ctx.fillStyle = '#f39c12';
+    ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(62, y - 7); ctx.lineTo(62, y + 7); ctx.closePath(); ctx.fill();
+    d.end();
+  };
+  return d;
+}
+
+function buildRadioStack() {
+  const W = 256, H = 320;
+  const d = new CanvasDisplay(W, H, 0.17, 0.2125, { emissive: 0.7 });
+  const ctx = d.ctx;
+  ctx.fillStyle = '#1b1c1f'; ctx.fillRect(0, 0, W, H);
+  const unit = (y, h, title, lines) => {
+    ctx.fillStyle = '#2a2c31'; ctx.fillRect(6, y, W - 12, h - 6);
+    ctx.fillStyle = '#060807'; ctx.fillRect(16, y + 10, W - 32, h - 28);
+    label(ctx, title, 40, y + h - 12, 10, '#9aa');
+    lines.forEach((l, i) => label(ctx, l, W / 2, y + 26 + i * 22, 19, '#41ff7a', 'normal', MONO));
+  };
+  unit(4, 70, 'AUDIO', ['COM1  MKR  PA']);
+  unit(74, 92, 'COM 1', ['122.800  121.500', 'NAV 110.50  114.10']);
+  unit(166, 70, 'ADF', ['ADF 0372']);
+  unit(236, 80, 'XPDR', ['7000   ALT']);
+  d.end();
+  d.update = () => {};
+  return d;
+}
+
+function buildCompass() {
+  const W = 256, H = 96;
+  const d = new CanvasDisplay(W, H, 0.06, 0.0225, { emissive: 0.6 });
+  let shown = 0, vel = 0;
+  d.update = (st, fm, dt) => {
+    // damped "whiskey compass" with a little overshoot
+    let err = st.hdg - shown; if (err > 180) err -= 360; if (err < -180) err += 360;
+    vel += (err * 6 - vel * 3.2) * dt;
+    shown = (shown + vel * dt + 360) % 360;
+    const ctx = d.ctx;
+    ctx.fillStyle = '#e9e2cf'; ctx.fillRect(0, 0, W, H);
+    const ppd = 4;
+    for (let k = -40; k <= 40; k++) {
+      const hd = Math.round(shown) + k;
+      const v = ((hd % 360) + 360) % 360;
+      // read from behind: values decrease to the right
+      const x = W / 2 - (hd - shown) * ppd;
+      if (v % 5 === 0) { ctx.fillStyle = '#222'; ctx.fillRect(x - 1, 0, 2, v % 10 ? 14 : 22); }
+      if (v % 30 === 0) {
+        const t = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[v] || String(v / 10);
+        label(ctx, t, x, 56, 30, '#1a1a1a');
+      }
+    }
+    ctx.fillStyle = '#d0302a'; ctx.fillRect(W / 2 - 2, 0, 4, H);
+    d.end();
+  };
+  return d;
+}
+
+// ---------------------------------------------------------------- GPS
+function buildGps(world, mapImage) {
+  const W = 512, H = 352;
+  const d = new CanvasDisplay(W, H, 0.19, 0.1306, { emissive: 0.8 });
+  const rangeM = 9000; // vertical span shown above the aircraft
+  let acc = 0;
+  d.update = (st, fm, dt) => {
+    acc += dt;
+    if (acc < 0.1) return;
+    acc = 0;
+    const ctx = d.ctx;
+    ctx.fillStyle = '#0a1a2c'; ctx.fillRect(0, 0, W, H);
+    const px = W / 2, py = H * 0.66;
+    const scale = (H * 0.62) / rangeM; // px per metre
+    const imgScale = scale * (WORLD_SIZE / mapImage.width);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 34, W, H - 66); ctx.clip();
+    ctx.translate(px, py);
+    ctx.rotate((-st.track * Math.PI) / 180);
+    ctx.translate(-(fm.pos.x + HALF) * scale, -(fm.pos.z + HALF) * scale);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(mapImage, 0, 0, mapImage.width * imgScale, mapImage.height * imgScale);
+    // airports
+    for (const ap of world.airports) {
+      const ax = (ap.x + HALF) * scale, az = (ap.z + HALF) * scale;
+      ctx.save(); ctx.translate(ax, az); ctx.rotate((st.track * Math.PI) / 180);
+      ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 10, 0, Math.PI * 2); ctx.stroke();
+      label(ctx, ap.id, 0, -22, 20, '#ff9bea');
+      ctx.restore();
+    }
+    ctx.restore();
+    // range ring
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(px, py, rangeM / 2 * scale, Math.PI, 2 * Math.PI); ctx.stroke();
+    label(ctx, `${(rangeM / 2 / 1852).toFixed(1)}NM`, px + rangeM / 2 * scale - 30, py - 10, 14, '#ccc', 'normal');
+    // ownship
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(px, py - 16); ctx.lineTo(px - 11, py + 10); ctx.lineTo(px, py + 4); ctx.lineTo(px + 11, py + 10); ctx.closePath(); ctx.fill();
+    // data bars
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, 34); ctx.fillRect(0, H - 32, W, 32);
+    const f = (t, x, y, c = '#fff', a = 'left') => { ctx.fillStyle = c; ctx.font = `bold 20px ${MONO}`; ctx.textAlign = a; ctx.textBaseline = 'middle'; ctx.fillText(t, x, y); };
+    f(`GS ${String(Math.round(st.gs)).padStart(3)}KT`, 8, 17, '#41ff7a');
+    f(`TRK ${String(Math.round(st.track) % 360).padStart(3, '0')}°`, W / 2, 17, '#41ff7a', 'center');
+    f(`${String(Math.round(st.altFt)).padStart(5)}FT`, W - 8, 17, '#41ff7a', 'right');
+    const near = world.nearestAirport(fm.pos.x, fm.pos.z);
+    const ap = near.airport;
+    let brg = (Math.atan2(ap.x - fm.pos.x, -(ap.z - fm.pos.z)) * 180) / Math.PI;
+    if (brg < 0) brg += 360;
+    f(`NRST ${ap.id} ${(near.dist / 1852).toFixed(1)}NM ${String(Math.round(brg) % 360).padStart(3, '0')}°`, 8, H - 16, '#ff9bea');
+    f(`ELEV ${Math.round(ap.elev * 3.281)}`, W - 8, H - 16, '#ccc', 'right');
+    d.end();
+  };
+  return d;
+}
+
+// ---------------------------------------------------------------- EFB tablet
+function wrapText(ctx, text, maxW) {
+  const words = text.split(' ');
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function buildEfb() {
+  const W = 768, H = 540;
+  const d = new CanvasDisplay(W, H, 0.22, 0.1547, { emissive: 0.95 });
+  d.page = { header: '', title: '', body: '', footer: '', progress: null, accent: '#3aa0ff' };
+  d.flash = null;
+  d.dirty = true;
+  let acc = 0;
+  d.setPage = (p) => { d.page = { ...d.page, ...p }; d.dirty = true; };
+  d.showFlash = (text, secs = 3, color = '#ffd34d') => { d.flash = { text, until: performance.now() + secs * 1000, color }; d.dirty = true; };
+  d.update = (st, fm, dt) => {
+    acc += dt;
+    if (d.flash && performance.now() > d.flash.until) { d.flash = null; d.dirty = true; }
+    if (!d.dirty && acc < 0.5) return;
+    acc = 0;
+    d.dirty = false;
+    const ctx = d.ctx, p = d.page;
+    ctx.fillStyle = '#f4f6f8'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = p.accent; ctx.fillRect(0, 0, W, 64);
+    ctx.fillStyle = '#fff'; ctx.font = `bold 30px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(p.header, 22, 33);
+    if (p.progress) { ctx.textAlign = 'right'; ctx.fillText(p.progress, W - 22, 33); }
+    ctx.fillStyle = '#1c2733'; ctx.font = `bold 46px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    let y = 80;
+    for (const l of wrapText(ctx, p.title, W - 40)) { ctx.fillText(l, 20, y); y += 52; }
+    ctx.fillStyle = '#22303e'; ctx.font = `600 39px ${FONT}`;
+    y += 6;
+    for (const para of String(p.body).split('\n')) {
+      for (const l of wrapText(ctx, para, W - 40)) { if (y < H - 100) ctx.fillText(l, 20, y); y += 46; }
+    }
+    if (p.footer) {
+      ctx.fillStyle = '#e3e8ee'; ctx.fillRect(0, H - 62, W, 62);
+      ctx.fillStyle = '#4b5b6b'; ctx.font = `28px ${FONT}`; ctx.textBaseline = 'middle';
+      ctx.fillText(p.footer, 22, H - 31);
+    }
+    if (d.flash) {
+      ctx.fillStyle = d.flash.color; ctx.fillRect(0, H - 150, W, 88);
+      ctx.fillStyle = '#111'; ctx.font = `bold 38px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(d.flash.text, W / 2, H - 106, W - 30);
+    }
+    d.end();
+  };
+  return d;
+}
+
+// ---------------------------------------------------------------- assembly
+export class InstrumentPanel {
+  constructor(spec, parts, world, mapImage) {
+    this.spec = spec;
+    this.list = [];
+    const cp = parts.cockpit;
+    const z = PANEL_Z + 0.002;
+    const placeRound = (disp, x, y, r) => {
+      disp.mesh.position.set(x, y, z);
+      cp.add(disp.mesh);
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(r + 0.001, 0.0055, 6, 28), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
+      bezel.position.set(x, y, PANEL_Z + 0.005);
+      cp.add(bezel);
+      this.list.push(disp);
+      return disp;
+    };
+    const placeRect = (disp, x, y, w, h, frame = true) => {
+      disp.mesh.position.set(x, y, PANEL_Z + 0.01);
+      cp.add(disp.mesh);
+      if (frame) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, 0.016), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
+        f.position.set(x, y, PANEL_Z); // spans -0.408..-0.392, screen sits at -0.390
+        cp.add(f);
+      }
+      this.list.push(disp);
+      return disp;
+    };
+    const vs = spec.vspeeds;
+    placeRound(buildAsi(vs), -0.42, 0.245, 0.043);
+    placeRound(buildAttitude(), -0.3, 0.245, 0.043);
+    placeRound(buildAlt(), -0.18, 0.245, 0.043);
+    placeRound(buildTurnCoordinator(), -0.42, 0.135, 0.043);
+    placeRound(buildHeading(), -0.3, 0.135, 0.043);
+    placeRound(buildVsi(), -0.18, 0.135, 0.043);
+    placeRound(buildTach(), -0.065, 0.245, 0.038);
+    placeRect(buildEngineCluster(), -0.065, 0.135, 0.09, 0.08);
+    placeRect(buildAnnunciator(), -0.3, 0.314, 0.17, 0.024);
+    this.gps = placeRect(buildGps(world, mapImage), 0.125, 0.205, 0.19, 0.1306);
+    placeRect(buildRadioStack(), 0.385, 0.19, 0.17, 0.2125);
+    placeRect(buildFlapScale(spec), 0.25, -0.065, 0.04, 0.07);
+    // decorative switch row + ignition
+    const sw = new THREE.MeshLambertMaterial({ color: '#d8d8d8' });
+    const swRed = new THREE.MeshLambertMaterial({ color: '#c0392b' });
+    for (let i = 0; i < 7; i++) {
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.03, 0.014), i < 2 ? swRed : sw);
+      s.position.set(-0.52 + i * 0.026, 0.02, PANEL_Z + 0.006);
+      cp.add(s);
+    }
+    const key = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 12).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#888' }));
+    key.position.set(-0.5, -0.05, PANEL_Z + 0.006);
+    cp.add(key);
+
+    // magnetic compass on the glareshield
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.06), new THREE.MeshLambertMaterial({ color: '#1c1c1c' }));
+    housing.position.set(0.0, 0.405, -0.52);
+    cp.add(housing);
+    const compass = buildCompass();
+    compass.mesh.position.set(0.0, 0.405, -0.4885);
+    cp.add(compass.mesh);
+    this.list.push(compass);
+
+    // EFB tablet suction-mounted in the lower left windshield corner
+    this.efb = buildEfb();
+    const tab = new THREE.Group();
+    tab.position.set(-0.4, 0.462, -0.43);
+    tab.rotation.set(-0.22, 0.32, 0, 'YXZ');
+    cp.add(tab);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.236, 0.168, 0.01), new THREE.MeshLambertMaterial({ color: '#2b2e33' }));
+    body.position.z = -0.0055;
+    tab.add(body);
+    this.efb.mesh.position.z = 0.0005; // 0.5 mm in front of the case
+    tab.add(this.efb.mesh);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#555' }));
+    arm.position.set(0, 0.03, -0.04);
+    tab.add(arm);
+    this.list.push(this.efb);
+  }
+
+  update(fm, dt) {
+    const st = fm.state;
+    for (const d of this.list) d.update(st, fm, dt);
+  }
+}

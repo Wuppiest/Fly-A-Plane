@@ -1,0 +1,65 @@
+# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.1)
+
+Low-Poly-Flugsimulator im Browser (Three.js). Reine First-Person-Sicht: Es gibt im Flug
+keine Bildschirm-Einblendungen – alle Informationen liest du an den Instrumenten im Cockpit,
+am GPS und am Tablet an der Frontscheibe ab.
+
+## Starten
+
+`index.html` einfach im Browser öffnen (Doppelklick genügt, kein Server nötig).
+Das fertige Bundle liegt in `dist/game.js`.
+
+Entwicklung:
+
+```bash
+npm install
+npm run dev     # Watch-Modus + lokaler Server (http://localhost:8000)
+npm run build   # erzeugt dist/game.js
+```
+
+## Inhalt der Test-Version
+
+- **Hauptmenü** mit Freeflight, Kampagne (bald), Tutorial und Einstellungen
+- **Freeflight**: Flughafen, Startposition (Startbahn, Vorfeld, In der Luft, Endanflug),
+  Tageszeit, Wolken und Wind wählbar
+- **Tutorial**: 3 Lektionen (Cockpit & Start, Kurven & Navigation, Landeanflug) mit
+  Aufgaben auf dem Cockpit-Tablet und Fluglehrer-Stimme
+- **Cessna 172 Skyhawk** mit begehbarem Low-Poly-Cockpit: Fahrtmesser, künstlicher Horizont,
+  Höhenmesser, Wendezeiger mit Kugel, Kurskreisel, Variometer, Drehzahlmesser, Tank-/Öl-Anzeigen,
+  Warnlampen, Klappenanzeige, Magnetkompass, GPS-Moving-Map, Funkgeräte; Steuerhorn, Gashebel,
+  Pedale, Trimmrad und Klappen bewegen sich sichtbar
+- **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
+  Booten und 5 Flughäfen (Asphalt- und Graspisten)
+- 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
+  Fahrwerksfederung, Bremsen und Absturzerkennung; Landebewertung in ft/min
+- Synthetischer Sound: Motor, Propeller, Fahrtwind, Rollgeräusch, Überziehwarnung, Klappenmotor
+
+## Steuerung
+
+| Taste | Funktion |
+|---|---|
+| W / S | Nase runter / hoch |
+| A / D | Rollen links / rechts |
+| Q / E | Seitenruder links / rechts |
+| Leertaste / Shift | Mehr / weniger Schub |
+| F | Klappen durchschalten (UP · 10 · 20 · FULL) |
+| G | Fahrwerk (bei der Cessna fest) |
+| B (halten) | Radbremse |
+| P | Parkbremse |
+| Pfeil ↑ / ↓ | Trimmung |
+| Maus | Umschauen (Klick ins Bild fängt die Maus) |
+| Rechte Maustaste / C, Mausrad | Zoom |
+| Pfeil ← / → | Kopf drehen |
+| V | Blick zentrieren |
+| Esc | Pause |
+
+## Technik-Notizen
+
+- Kein Z-Fighting: Jede Oberfläche hat ihre eigene Höhe (Piste 25 cm, Rollweg 18 cm, Vorfeld 12 cm
+  über dem eingeebneten Gelände), Pistenmarkierungen sind in die Textur gemalt statt als Decals
+  aufgelegt, das Gelände wird an der Küste vom Wasserspiegel weggeschoben, Cockpit-Teile liegen
+  in festen Millimeter-Ebenen, und der Renderer nutzt einen logarithmischen Tiefenpuffer.
+- Die Bodenhöhe für die Physik wird exakt aus den gerenderten Dreiecken berechnet, die Räder
+  stehen also immer sichtbar auf dem Boden.
+- Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js`)
+  ergänzen; das Fahrwerk unterstützt bereits Einziehfahrwerke (Taste G).

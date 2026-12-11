@@ -1,0 +1,154 @@
+// Synthesised cockpit sounds (no audio files needed): engine, propeller,
+// wind, rolling rumble, stall horn, flap motor, touchdown chirps, crash.
+export class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.volume = 0.8;
+    this.ready = false;
+    this._lastScrape = 0;
+  }
+
+  init() {
+    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = (this.ctx = new AC());
+    this.master = ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(ctx.destination);
+    // cabin "muffling"
+    this.cabin = ctx.createBiquadFilter();
+    this.cabin.type = 'lowpass';
+    this.cabin.frequency.value = 1800;
+    this.cabin.connect(this.master);
+
+    const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    let b = 0;
+    for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b = 0.98 * b + 0.02 * w; d[i] = w * 0.5 + b * 4; }
+    this.noiseBuf = noiseBuf;
+    const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
+
+    // engine: firing pulses (saw + square sub) through a resonant low-pass
+    this.engOsc = ctx.createOscillator(); this.engOsc.type = 'sawtooth';
+    this.engSub = ctx.createOscillator(); this.engSub.type = 'square';
+    this.engFilter = ctx.createBiquadFilter(); this.engFilter.type = 'lowpass'; this.engFilter.Q.value = 4;
+    this.engGain = ctx.createGain(); this.engGain.gain.value = 0;
+    const subGain = ctx.createGain(); subGain.gain.value = 0.5;
+    this.engOsc.connect(this.engFilter); this.engSub.connect(subGain); subGain.connect(this.engFilter);
+    this.engFilter.connect(this.engGain); this.engGain.connect(this.cabin);
+    this.engOsc.start(); this.engSub.start();
+    // propeller buzz
+    this.propOsc = ctx.createOscillator(); this.propOsc.type = 'triangle';
+    this.propGain = ctx.createGain(); this.propGain.gain.value = 0;
+    this.propOsc.connect(this.propGain); this.propGain.connect(this.cabin); this.propOsc.start();
+    // engine noise layer
+    const en = noise();
+    this.engNoiseFilter = ctx.createBiquadFilter(); this.engNoiseFilter.type = 'bandpass'; this.engNoiseFilter.Q.value = 0.8;
+    this.engNoiseGain = ctx.createGain(); this.engNoiseGain.gain.value = 0;
+    en.connect(this.engNoiseFilter); this.engNoiseFilter.connect(this.engNoiseGain); this.engNoiseGain.connect(this.cabin);
+    // wind
+    const wn = noise();
+    this.windFilter = ctx.createBiquadFilter(); this.windFilter.type = 'bandpass'; this.windFilter.Q.value = 0.6;
+    this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
+    wn.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.master);
+    // rolling rumble
+    const rn = noise();
+    this.rumbleFilter = ctx.createBiquadFilter(); this.rumbleFilter.type = 'lowpass'; this.rumbleFilter.frequency.value = 140;
+    this.rumbleGain = ctx.createGain(); this.rumbleGain.gain.value = 0;
+    rn.connect(this.rumbleFilter); this.rumbleFilter.connect(this.rumbleGain); this.rumbleGain.connect(this.master);
+    // stall horn
+    this.hornOsc = ctx.createOscillator(); this.hornOsc.type = 'square'; this.hornOsc.frequency.value = 1550;
+    const hornF = ctx.createBiquadFilter(); hornF.type = 'bandpass'; hornF.frequency.value = 1550; hornF.Q.value = 3;
+    this.hornGain = ctx.createGain(); this.hornGain.gain.value = 0;
+    this.hornOsc.connect(hornF); hornF.connect(this.hornGain); this.hornGain.connect(this.master); this.hornOsc.start();
+    // flap motor
+    this.flapOsc = ctx.createOscillator(); this.flapOsc.type = 'sawtooth'; this.flapOsc.frequency.value = 180;
+    const flapF = ctx.createBiquadFilter(); flapF.type = 'lowpass'; flapF.frequency.value = 600;
+    this.flapGain = ctx.createGain(); this.flapGain.gain.value = 0;
+    this.flapOsc.connect(flapF); flapF.connect(this.flapGain); this.flapGain.connect(this.master); this.flapOsc.start();
+    this.ready = true;
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+
+  /** silence the continuous sounds (menu/pause) */
+  mute(on) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    if (on) for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.windGain, this.rumbleGain, this.hornGain, this.flapGain]) g.gain.setTargetAtTime(0, t, 0.08);
+  }
+
+  update(fm) {
+    if (!this.ready) return;
+    const t = this.ctx.currentTime;
+    const st = fm.state;
+    const rpm = fm.rpm;
+    const fire = (rpm / 60) * 2; // 4-cyl 4-stroke firing frequency
+    const run = fm.engineRunning && !fm.crashed;
+    this.engOsc.frequency.setTargetAtTime(Math.max(20, fire), t, 0.05);
+    this.engSub.frequency.setTargetAtTime(Math.max(10, fire / 2), t, 0.05);
+    this.engFilter.frequency.setTargetAtTime(250 + rpm * 0.35, t, 0.05);
+    const load = run ? 0.1 + 0.16 * fm.controls.throttle + rpm / 2700 * 0.08 : 0;
+    this.engGain.gain.setTargetAtTime(load, t, 0.08);
+    this.propOsc.frequency.setTargetAtTime(Math.max(10, (rpm / 60) * 2), t, 0.05);
+    this.propGain.gain.setTargetAtTime(run ? 0.05 + 0.08 * (rpm / 2700) : Math.min(0.04, rpm / 20000), t, 0.08);
+    this.engNoiseFilter.frequency.setTargetAtTime(300 + rpm * 0.5, t, 0.1);
+    this.engNoiseGain.gain.setTargetAtTime(run ? 0.02 + 0.05 * fm.controls.throttle : 0, t, 0.1);
+    const v = st.tas || 0;
+    this.windFilter.frequency.setTargetAtTime(400 + v * 18, t, 0.1);
+    this.windGain.gain.setTargetAtTime(fm.crashed ? 0 : Math.min(0.32, (v / 60) ** 2 * 0.16), t, 0.1);
+    const rumble = st.onGround && !fm.crashed ? Math.min(0.5, st.groundSpeedMs / 20) * (st.surface === 'asphalt' ? 0.5 : 1) : 0;
+    this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.05);
+    this.hornGain.gain.setTargetAtTime(st.stall && !fm.crashed ? 0.11 : 0, t, 0.03);
+    this.flapGain.gain.setTargetAtTime(fm.flapsMoving ? 0.03 : 0, t, 0.05);
+  }
+
+  burst({ freq = 800, q = 1, dur = 0.2, gain = 0.3, type = 'bandpass', toCabin = false }) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf;
+    const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const g = ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(toCabin ? this.cabin : this.master);
+    s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+
+  tone(freq, dur, gain = 0.12, type = 'sine', delay = 0) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime + delay;
+    const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.05);
+  }
+
+  touchdown(intensity) { this.burst({ freq: 2200, q: 2, dur: 0.18 + intensity * 0.2, gain: 0.08 + intensity * 0.25 }); this.burst({ freq: 120, q: 0.7, dur: 0.25, gain: 0.2 + intensity * 0.4, type: 'lowpass' }); }
+  scrape() { const n = performance.now(); if (n - this._lastScrape < 250) return; this._lastScrape = n; this.burst({ freq: 1400, q: 0.5, dur: 0.3, gain: 0.15 }); }
+  crash() { this.burst({ freq: 90, q: 0.5, dur: 1.6, gain: 0.9, type: 'lowpass' }); this.burst({ freq: 900, q: 0.4, dur: 1.0, gain: 0.5 }); this.burst({ freq: 3000, q: 0.6, dur: 0.6, gain: 0.25 }); }
+  click() { this.burst({ freq: 3000, q: 4, dur: 0.04, gain: 0.12, toCabin: true }); }
+  chime() { this.tone(880, 0.35, 0.1); this.tone(1320, 0.5, 0.08, 'sine', 0.12); }
+}
+
+// German instructor voice via the Web Speech API (if the browser offers it)
+export class Voice {
+  constructor() { this.enabled = true; this.voice = null; this._pick(); if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = () => this._pick(); }
+  _pick() {
+    if (!window.speechSynthesis) return;
+    const vs = window.speechSynthesis.getVoices();
+    this.voice = vs.find((v) => v.lang && v.lang.toLowerCase().startsWith('de')) || null;
+  }
+  say(text) {
+    if (!this.enabled || !window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'de-DE';
+    if (this.voice) u.voice = this.voice;
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+  }
+  stop() { if (window.speechSynthesis) window.speechSynthesis.cancel(); }
+}

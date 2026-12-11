@@ -1,0 +1,25 @@
+{
+  "name": "fly-a-plane",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --format=iife --minify --target=es2020 --outfile=dist/game.js",
+    "dev": "esbuild src/main.js --bundle --format=iife --sourcemap --target=es2020 --outfile=dist/game.js --watch --servedir=."
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Wuppiest/Fly-A-Plane.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/Wuppiest/Fly-A-Plane/issues"
+  },
+  "homepage": "https://github.com/Wuppiest/Fly-A-Plane#readme",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "type": "module"
+}

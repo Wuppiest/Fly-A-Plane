@@ -1,0 +1,329 @@
+import * as THREE from 'three';
+import { World } from './world/world.js';
+import { PlayerAircraft } from './aircraft/player.js';
+import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
+import { bakeGroup, lambert } from './util/geo.js';
+import { Input } from './input.js';
+import { AudioEngine, Voice } from './audio.js';
+import { settings, TREE_DENSITY } from './settings.js';
+import { LESSONS, TutorialRunner } from './tutorial.js';
+
+export const AIRCRAFT = [
+  { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
+  { id: 'cub', name: 'Piper J-3 Cub', available: false, info: 'Spornrad-Klassiker · bald verfügbar' },
+  { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
+  { id: 'jet', name: 'Business Jet', available: false, info: 'Strahlflugzeug · bald verfügbar' },
+];
+
+const QUALITY = {
+  low: { pixelRatio: 0.75, shadowSize: 1024 },
+  medium: { pixelRatio: 1.25, shadowSize: 2048 },
+  high: { pixelRatio: 2, shadowSize: 4096 },
+};
+
+export class Game {
+  constructor(canvas, ui) {
+    this.canvas = canvas;
+    this.ui = ui; // callbacks into the menu layer
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.03, 60000);
+    this.menuCam = new THREE.PerspectiveCamera(55, 1, 1, 60000);
+    this.input = new Input(canvas);
+    this.audio = new AudioEngine();
+    this.voice = new Voice();
+    this.state = 'loading';
+    this.lastT = performance.now();
+    this.menuT = 0;
+    this.crashTimer = 0;
+    this.tutorial = null;
+    this.flightCfg = null;
+    this.ignoreUnlock = false;
+    window.addEventListener('resize', () => this.resize());
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement && this.state === 'flying' && !this.ignoreUnlock) this.pause();
+      this.ignoreUnlock = false;
+    });
+    canvas.addEventListener('click', () => { if (this.state === 'flying' && !this.input.locked) this.input.requestLock(); });
+  }
+
+  /** heavy world generation, split so the loading screen can paint */
+  async load(progress) {
+    const tick = () => new Promise((r) => setTimeout(r, 16));
+    progress(0.05, 'Insel wird erzeugt …');
+    await tick();
+    this.world = new World(this.scene);
+    progress(0.4, 'Flughäfen & Wälder …');
+    await tick();
+    const mat = lambert('#ffffff', { vertexColors: true });
+    const parked = (rand) => {
+      const g = buildParkedCessna(Math.floor(rand() * 4));
+      const m = bakeGroup(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    };
+    this.world.buildDetails(parked, TREE_DENSITY[settings.trees] ?? 1);
+    progress(0.7, 'Karten & Instrumente …');
+    await tick();
+    this.mapImage = this.world.createMapImage(1024);
+    this.player = new PlayerAircraft(this.scene, this.world, CESSNA_172, this.mapImage);
+    this.player.head.add(this.camera);
+    this.player.model.visible = false;
+    this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
+    this.applySettings();
+    progress(0.95, 'Shader werden vorbereitet …');
+    await tick();
+    this.resize();
+    this.renderer.compile(this.scene, this.menuCam);
+    progress(1, 'Bereit');
+    this.state = 'menu';
+    this.loop();
+  }
+
+  applySettings() {
+    const q = QUALITY[settings.quality] || QUALITY.medium;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixelRatio));
+    this.world.sky.setShadows(!!settings.shadows, q.shadowSize);
+    this.renderer.shadowMap.enabled = !!settings.shadows;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.scene.traverse((o) => { if (o.material && !Array.isArray(o.material)) o.material.needsUpdate = true; });
+    this.camera.fov = settings.fov;
+    this.camera.updateProjectionMatrix();
+    this.audio.setVolume(settings.volume);
+    this.voice.enabled = !!settings.voice;
+    this.resize();
+  }
+
+  rebuildTrees() { this.world.scenery.buildTrees(TREE_DENSITY[settings.trees] ?? 1); }
+
+  resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    for (const c of [this.camera, this.menuCam]) { c.aspect = w / h; c.updateProjectionMatrix(); }
+  }
+
+  // ------------------------------------------------------------ flights
+  startPosition(ap, start) {
+    const w = this.world.wind;
+    const L = ap.length;
+    let reversed = false;
+    if (w.speed > 0 && (start === 'runway' || start === 'final' || start === 'air')) {
+      const head = Math.cos(THREE.MathUtils.degToRad(w.fromDeg - ap.heading));
+      reversed = head < -0.1;
+    }
+    const dir = reversed ? -1 : 1;
+    const hdg = (ap.heading + (reversed ? 180 : 0)) % 360;
+    const p = new THREE.Vector3();
+    switch (start) {
+      case 'apron': {
+        const s = ap.apron.s1 - 35;
+        const t = (ap.apron.t0 + ap.apron.t1) / 2 - ap.side * 10;
+        ap.toWorld(s, t, p);
+        return { x: p.x, z: p.z, headingDeg: (ap.heading - 90 * ap.side + 360) % 360, onGround: true };
+      }
+      case 'air': {
+        ap.toWorld(dir * (-L / 2 - 4500), 0, p);
+        return { x: p.x, z: p.z, y: ap.elev + 490, headingDeg: hdg, onGround: false, speed: 50, throttle: 0.62, pitchDeg: 0 };
+      }
+      case 'final': {
+        const d = 2600;
+        ap.toWorld(dir * (-L / 2 - d), 0, p);
+        return { x: p.x, z: p.z, y: ap.elev + d * Math.tan(THREE.MathUtils.degToRad(3)) + 18, headingDeg: hdg, onGround: false, speed: 36, throttle: 0.3, flapIndex: 1, pitchDeg: -3 };
+      }
+      default: {
+        ap.toWorld(dir * (-L / 2 + 28), 0, p);
+        return { x: p.x, z: p.z, headingDeg: hdg, onGround: true };
+      }
+    }
+  }
+
+  startFlight(cfg) {
+    this.flightCfg = cfg;
+    this.audio.init();
+    this.world.setEnvironment({ time: cfg.time, clouds: cfg.clouds, wind: cfg.wind });
+    const ap = this.world.airportById(cfg.airport);
+    this.startAirport = ap;
+    const sp = this.startPosition(ap, cfg.start);
+    const fm = this.player.fm;
+    fm.reset(sp);
+    if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
+    this.player.model.visible = true;
+    this.player.resetView();
+    this.player.acc = 0;
+    this.player.shake = 0;
+    this.player.input = { elevator: 0, aileron: 0, rudder: 0 };
+    this.player.panel.efb.flash = null;
+    this.crashTimer = 0;
+    this.tutorial = null;
+    this.voice.stop();
+    if (cfg.lesson) {
+      const lesson = LESSONS.find((l) => l.id === cfg.lesson);
+      this.tutorial = new TutorialRunner(lesson, this);
+    } else {
+      this.freeflightPage(true);
+    }
+    this.input.reset();
+    this.input.enabled = true;
+    this.state = 'flying';
+    this.input.requestLock();
+    this.ui.onFlightStarted();
+  }
+
+  freeflightPage(initial) {
+    const fm = this.player.fm;
+    const near = this.world.nearestAirport(fm.pos.x, fm.pos.z);
+    const ap = near.airport;
+    let brg = (Math.atan2(ap.x - fm.pos.x, -(ap.z - fm.pos.z)) * 180) / Math.PI;
+    if (brg < 0) brg += 360;
+    const w = this.world.wind;
+    const windTxt = w.speed > 0 ? `Wind ${String(Math.round(w.fromDeg)).padStart(3, '0')}° / ${Math.round(w.speed * 1.944)} kt` : 'Wind ruhig';
+    this.player.panel.efb.setPage({
+      header: 'FREEFLIGHT · C172',
+      progress: initial ? '' : '',
+      title: near.dist < 2500 ? `${ap.name} (${ap.id})` : `Nächster Platz: ${ap.name}`,
+      body: `${(near.dist / 1852).toFixed(1)} NM · Kurs ${String(Math.round(brg) % 360).padStart(3, '0')}° · Piste ${ap.numberA}/${ap.numberB}\n${windTxt} · Platzhöhe ${Math.round(ap.elev * 3.281)} ft`,
+      footer: 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm',
+      accent: '#3a8ee6',
+    });
+  }
+
+  restart() { if (this.flightCfg) { this.ui.hideOverlays(); this.startFlight(this.flightCfg); } }
+
+  pause() {
+    if (this.state !== 'flying') return;
+    this.state = 'paused';
+    this.input.enabled = false;
+    if (document.pointerLockElement) { this.ignoreUnlock = true; this.input.releaseLock(); }
+    this.audio.mute(true);
+    if (window.speechSynthesis) window.speechSynthesis.pause();
+    this.ui.onPause();
+  }
+
+  resume() {
+    if (this.state !== 'paused') return;
+    this.state = 'flying';
+    this.input.reset();
+    this.input.enabled = true;
+    this.lastT = performance.now();
+    if (window.speechSynthesis) window.speechSynthesis.resume();
+    this.input.requestLock();
+  }
+
+  toMenu() {
+    this.state = 'menu';
+    this.input.enabled = false;
+    this.ignoreUnlock = true;
+    this.input.releaseLock();
+    this.audio.mute(true);
+    this.voice.stop();
+    this.player.model.visible = false;
+    this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
+  }
+
+  handleKeys() {
+    const fm = this.player.fm;
+    const efb = this.player.panel.efb;
+    for (const code of this.input.takePresses()) {
+      switch (code) {
+        case 'KeyF': {
+          const i = fm.cycleFlaps(1);
+          this.audio.click();
+          efb.showFlash(`Klappen: ${this.player.spec.flaps.labels[i]}`, 2);
+          break;
+        }
+        case 'KeyG':
+          if (!this.player.spec.gear.retractable) efb.showFlash('Festes Fahrwerk – nicht einziehbar', 2.5, '#ffb3a8');
+          else { fm.gearDown = !fm.gearDown; this.audio.click(); }
+          break;
+        case 'KeyP':
+          fm.controls.parkingBrake = !fm.controls.parkingBrake;
+          this.audio.click();
+          efb.showFlash(fm.controls.parkingBrake ? 'Parkbremse gesetzt' : 'Parkbremse gelöst', 2);
+          break;
+        case 'KeyV': this.player.resetView(); break;
+        case 'KeyR': if (fm.crashed) this.restart(); break;
+        case 'Escape': this.pause(); break;
+        default: break;
+      }
+    }
+  }
+
+  handleEvents() {
+    const fm = this.player.fm;
+    for (const ev of fm.events) {
+      if (ev.type === 'touch') {
+        const fpm = Math.round(-ev.vs * 196.85);
+        const intensity = Math.min(1, Math.max(0, fpm / 700));
+        this.audio.touchdown(intensity);
+        this.player.shake = Math.max(this.player.shake, intensity * 0.6);
+        if (fm._airborneTime > 5) {
+          let rating = 'Harte Landung!', col = '#ffb3a8';
+          if (fpm < 120) { rating = 'Butterweich!'; col = '#9ff0b5'; }
+          else if (fpm < 300) { rating = 'Gute Landung'; col = '#9ff0b5'; }
+          else if (fpm < 550) { rating = 'Etwas hart'; col = '#ffe38a'; }
+          this.player.panel.efb.showFlash(`${rating}  ${fpm} ft/min`, 5, col);
+          fm._airborneTime = 0;
+        }
+      } else if (ev.type === 'scrape') {
+        this.audio.scrape();
+      } else if (ev.type === 'crash') {
+        this.audio.crash();
+        this.player.shake = 1.2;
+        this.crashTimer = 1.8;
+        this.voice.stop();
+      }
+    }
+    fm.events.length = 0;
+  }
+
+  loop() {
+    requestAnimationFrame(() => this.loop());
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0, (now - this.lastT) / 1000));
+    this.lastT = now;
+    let cam = this.camera;
+    if (this.state === 'flying' || this.state === 'paused') {
+      const p = this.player;
+      if (this.state === 'flying') {
+        this.handleKeys();
+        if (!p.fm.crashed) p.handleInput(this.input, dt, settings);
+        p.stepPhysics(dt);
+        this.handleEvents();
+        if (this.tutorial) this.tutorial.update(dt);
+        else if (Math.floor(this.world.time) !== Math.floor(this.world.time - dt)) this.freeflightPage(false);
+        if (this.crashTimer > 0) {
+          this.crashTimer -= dt;
+          if (this.crashTimer <= 0) {
+            this.state = 'paused';
+            this.input.enabled = false;
+            this.ignoreUnlock = true;
+            this.input.releaseLock();
+            this.audio.mute(true);
+            this.ui.onCrash(p.fm.crashReason);
+          }
+        }
+        this.world.update(dt);
+        this.audio.update(p.fm);
+      }
+      const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
+      p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom);
+      this.world.sky.update(this.camera, p.fm.pos);
+    } else if (this.state === 'menu') {
+      cam = this.menuCam;
+      this.menuT += dt;
+      const a = this.menuT * 0.018 + 2.2;
+      const r = 7200;
+      const cx = 1000, cz = 1500;
+      this.menuCam.position.set(cx + Math.cos(a) * r, 620 + Math.sin(this.menuT * 0.05) * 80, cz + Math.sin(a) * r);
+      const ta = a + 0.65;
+      this.menuCam.lookAt(cx + Math.cos(ta) * r * 0.45, 180, cz + Math.sin(ta) * r * 0.45);
+      this.world.update(dt);
+      this.world.sky.update(this.menuCam, this.menuCam.position);
+    }
+    this.renderer.render(this.scene, cam);
+  }
+}
