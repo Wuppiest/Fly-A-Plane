@@ -371,22 +371,38 @@ function buildAnnunciator() {
   return d;
 }
 
+// Flap selector placard: one row per situation (FLIEGEN / ABHEBEN / LANDEN).
+// The orange pointer shows where the flaps actually are while they travel.
+export const FLAP_SCALE = { x: 0.125, y: 0.08, w: 0.07, h: 0.0525, W: 128, H: 96, row0: 16, rowStep: 32 };
+// world-space y (cockpit frame) of placard row i, so the lever lines up with it
+export function flapRowY(i) {
+  const S = FLAP_SCALE;
+  return S.y + S.h / 2 - ((S.row0 + i * S.rowStep) / S.H) * S.h;
+}
+
 function buildFlapScale(spec) {
-  const W = 64, H = 112;
-  const d = new CanvasDisplay(W, H, 0.04, 0.07);
+  const S = FLAP_SCALE;
+  const { W, H } = S;
+  const d = new CanvasDisplay(W, H, S.w, S.h);
   const labels = spec.flaps.labels;
+  const pos = spec.flaps.positions;
   d.update = (st, fm) => {
     const ctx = d.ctx;
     ctx.fillStyle = '#2f3237'; ctx.fillRect(0, 0, W, H);
     labels.forEach((l, i) => {
-      const y = 14 + i * 28;
-      label(ctx, l.replace('°', ''), 26, y, 15, '#e8e8e8');
+      const y = S.row0 + i * S.rowStep;
+      const active = fm.flapIndex === i;
+      if (active) { ctx.fillStyle = '#454a52'; ctx.fillRect(2, y - 13, W - 30, 26); }
+      label(ctx, l, 50, y, 17, active ? '#ffffff' : '#9aa0a8');
     });
-    // actual flap position pointer
-    const max = spec.flaps.positions[spec.flaps.positions.length - 1];
-    const y = 14 + (fm.flapsDeg / max) * 84;
+    // continuous row coordinate from the real flap angle (piecewise between positions)
+    let r = 0;
+    for (let i = 0; i < pos.length - 1; i++) {
+      if (fm.flapsDeg >= pos[i]) r = i + Math.min(1, (fm.flapsDeg - pos[i]) / (pos[i + 1] - pos[i]));
+    }
+    const y = S.row0 + r * S.rowStep;
     ctx.fillStyle = '#f39c12';
-    ctx.beginPath(); ctx.moveTo(48, y); ctx.lineTo(62, y - 7); ctx.lineTo(62, y + 7); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(104, y); ctx.lineTo(122, y - 9); ctx.lineTo(122, y + 9); ctx.closePath(); ctx.fill();
     d.end();
   };
   return d;
@@ -593,7 +609,7 @@ export class InstrumentPanel {
     placeRect(buildAnnunciator(), -0.3, 0.314, 0.17, 0.024);
     this.gps = placeRect(buildGps(world, mapImage), 0.125, 0.205, 0.19, 0.1306);
     placeRect(buildRadioStack(), 0.385, 0.19, 0.17, 0.2125);
-    placeRect(buildFlapScale(spec), 0.25, -0.065, 0.04, 0.07);
+    placeRect(buildFlapScale(spec), FLAP_SCALE.x, FLAP_SCALE.y, FLAP_SCALE.w, FLAP_SCALE.h);
     // decorative switch row + ignition
     const sw = new THREE.MeshLambertMaterial({ color: '#d8d8d8' });
     const swRed = new THREE.MeshLambertMaterial({ color: '#c0392b' });

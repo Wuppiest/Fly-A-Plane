@@ -42,7 +42,7 @@ npm run build   # erzeugt dist/game.js
 | A / D | Rollen links / rechts |
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub |
-| F | Klappen durchschalten (UP · 10 · 20 · FULL) |
+| F | Klappen: Fliegen → Abheben → Landen |
 | G | Fahrwerk (bei der Cessna fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
@@ -52,6 +52,10 @@ npm run build   # erzeugt dist/game.js
 | Pfeil ← / → | Kopf drehen |
 | V | Blick zentrieren |
 | Esc | Pause |
+| iPad: wischen | Umschauen |
+| iPad: 2 Finger spreizen / zusammen | Zoom |
+| iPad: Doppeltipp | Blick zentrieren |
+| iPad: Tipp mit 3 Fingern | Pause |
 
 ## Technik-Notizen
 

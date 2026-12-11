@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Fly A Plane – Open World Flugsimulator</title>
 <style>
   :root {
@@ -11,8 +11,8 @@
     font-family: "Segoe UI", "Nunito", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #9cc8ec; color: var(--ink); }
-  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; background: #9cc8ec; color: var(--ink); }
+  #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .hidden { display: none !important; }
   .overlay { position: fixed; inset: 0; z-index: 10; }
 

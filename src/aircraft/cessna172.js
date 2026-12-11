@@ -27,7 +27,7 @@ export const CESSNA_172 = {
     staticThrustPerWatt: 0.022, propEfficiency: 0.8, windmillDrag: 3, slipstream: 0.12, pFactor: 0.04,
   },
   fuel: { capacity: 53 },
-  flaps: { positions: [0, 10, 20, 30], labels: ['UP', '10°', '20°', 'FULL'], speedDegPerSec: 5 },
+  flaps: { positions: [0, 10, 30], labels: ['FLIEGEN', 'ABHEBEN', 'LANDEN'], speedDegPerSec: 6 },
   gear: {
     retractable: false, restHeight: 1.18, maxImpact: 4.3, maxCompression: 0.4,
     wheels: [
@@ -290,7 +290,7 @@ function buildInterior(root, parts) {
   add(mix, new THREE.CylinderGeometry(0.017, 0.017, 0.024, 10).rotateX(Math.PI / 2), COLORS.red, 0, 0, 0.022);
   // flap lever
   const flapLever = new THREE.Group();
-  flapLever.position.set(0.2, -0.05, -0.395);
+  flapLever.position.set(0.018, 0.0975, -0.395);
   cp.add(flapLever);
   box(flapLever, 0.012, 0.012, 0.04, COLORS.chrome, 0, 0, 0.02);
   box(flapLever, 0.045, 0.022, 0.016, '#f0f0f0', 0, 0, 0.045);

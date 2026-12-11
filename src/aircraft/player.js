@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { FlightModel } from './flightModel.js';
 import { buildCessnaModel } from './cessna172.js';
-import { InstrumentPanel } from './instruments.js';
+import { InstrumentPanel, flapRowY } from './instruments.js';
 import { clamp } from '../util/noise.js';
 
 const PHYS_DT = 1 / 240;
@@ -35,7 +35,7 @@ export class PlayerAircraft {
     this.input = { elevator: 0, aileron: 0, rudder: 0 };
   }
 
-  resetView() { this.look.yaw = 0; this.look.pitch = -9 * D; }
+  resetView() { this.look.yaw = 0; this.look.pitch = -9 * D; this.wheelZoom = 0; }
 
   handleInput(input, dt, settings) {
     const fm = this.fm, c = fm.controls;
@@ -93,7 +93,7 @@ export class PlayerAircraft {
     }
     p.throttle.position.z = -0.44 + (1 - c.throttle) * 0.06;
     for (const pd of p.pedals) pd.group.position.z = pd.z0 - c.rudder * pd.side * 0.04;
-    p.flapLever.position.y = -0.0388 - fm.flapIndex * 0.0175;
+    p.flapLever.position.y = flapRowY(fm.flapIndex);
     p.trimWheel.rotation.x = c.trim * 8;
     // propeller: real blades at low rpm, translucent disc when spinning fast
     this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);

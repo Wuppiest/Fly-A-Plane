@@ -11,7 +11,7 @@ const CONTROLS = [
   ['A / D', 'Rollen links / rechts'],
   ['Q / E', 'Seitenruder links / rechts'],
   ['Leertaste / Shift', 'Mehr / weniger Schub'],
-  ['F', 'Klappen durchschalten (UP · 10 · 20 · FULL)'],
+  ['F', 'Klappen: Fliegen → Abheben → Landen'],
   ['G', 'Fahrwerk (nicht bei der Cessna)'],
   ['B (halten)', 'Radbremse'],
   ['P', 'Parkbremse'],
@@ -21,6 +21,9 @@ const CONTROLS = [
   ['Mausrad', 'Stufenloser Zoom'],
   ['V', 'Blick zentrieren'],
   ['Esc', 'Pause / Menü'],
+  ['iPad: wischen', 'Umschauen'],
+  ['iPad: 2 Finger spreizen', 'Zoom'],
+  ['iPad: Doppeltipp / 3 Finger', 'Blick zentrieren / Pause'],
 ];
 
 export class Menu {

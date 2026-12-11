@@ -1,4 +1,4 @@
-// Keyboard + mouse input. Uses KeyboardEvent.code so QWERTZ/QWERTY/AZERTY
+// Keyboard + mouse + touch input (swipe to look, pinch to zoom on tablets). Uses KeyboardEvent.code so QWERTZ/QWERTY/AZERTY
 // layouts all map to the same physical keys.
 export class Input {
   constructor(canvas) {
@@ -35,6 +35,62 @@ export class Input {
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { if (this.enabled) { this.wheel += Math.sign(e.deltaY); e.preventDefault(); } }, { passive: false });
+    // --- touch: one finger swipes the view, two fingers pinch-zoom,
+    // double tap re-centres the view, three-finger tap pauses.
+    this.touches = new Map();
+    this.pinchDist = 0;
+    this.lastTap = 0;
+    this.tapStart = null;
+    const dist = () => {
+      const [a, b] = [...this.touches.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    canvas.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) this.touches.set(t.identifier, { x: t.clientX, y: t.clientY });
+      if (this.touches.size === 2) this.pinchDist = dist();
+      if (!this.enabled) return;
+      if (this.touches.size === 3) { this.queue.push('Escape'); this.tapStart = null; return; }
+      if (this.touches.size === 1) {
+        const t = e.changedTouches[0];
+        this.tapStart = { x: t.clientX, y: t.clientY, time: performance.now() };
+      } else this.tapStart = null;
+    }, { passive: false });
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        const prev = this.touches.get(t.identifier);
+        if (!prev) continue;
+        if (this.enabled && this.touches.size === 1) {
+          // finger movement in CSS px; a bit stronger than the mouse so a
+          // swipe across the screen turns the head about 90-120 degrees
+          this.mouseDX += (t.clientX - prev.x) * 1.4;
+          this.mouseDY += (t.clientY - prev.y) * 1.4;
+        }
+        prev.x = t.clientX; prev.y = t.clientY;
+      }
+      if (this.touches.size === 2) {
+        const d = dist();
+        if (this.enabled && this.pinchDist > 0) this.wheel -= (d - this.pinchDist) / 40;
+        this.pinchDist = d;
+      }
+    }, { passive: false });
+    const touchEnd = (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) this.touches.delete(t.identifier);
+      if (this.touches.size < 2) this.pinchDist = 0;
+      const ts = this.tapStart;
+      if (this.enabled && ts && this.touches.size === 0 && e.type === 'touchend') {
+        const t = e.changedTouches[0];
+        const now = performance.now();
+        if (now - ts.time < 250 && Math.hypot(t.clientX - ts.x, t.clientY - ts.y) < 12) {
+          if (now - this.lastTap < 350) { this.queue.push('KeyV'); this.lastTap = 0; } else this.lastTap = now;
+        }
+      }
+      if (this.touches.size === 0) this.tapStart = null;
+    };
+    canvas.addEventListener('touchend', touchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', touchEnd, { passive: false });
     document.addEventListener('pointerlockchange', () => { this.locked = document.pointerLockElement === canvas; });
   }
 
@@ -51,5 +107,5 @@ export class Input {
     } catch (e) { /* not available: drag-to-look still works */ }
   }
   releaseLock() { if (document.pointerLockElement) document.exitPointerLock(); }
-  reset() { this.down.clear(); this.queue = []; this.takeMouse(); }
+  reset() { this.down.clear(); this.queue = []; this.touches.clear(); this.pinchDist = 0; this.tapStart = null; this.takeMouse(); }
 }
