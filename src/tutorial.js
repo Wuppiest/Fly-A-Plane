@@ -20,7 +20,7 @@ export const LESSONS = [
       { title: 'Steigflug', body: 'Steige mit 70 bis 80 Knoten. Halte die Flügel mit A und D gerade. Ziel: 1000 Fuß über dem Platz.', check: (c) => c.st.altFt - elevFt(c) > 1000 },
       { title: 'Klappen: FLIEGEN', body: 'Sicher in der Luft: Drücke F, bis FLIEGEN leuchtet. Die Klappen fahren ein.', check: (c) => c.fm.flapIndex === 0 },
       { title: 'Reiseflug', body: 'Gas zurück mit SHIFT auf etwa 2300 RPM. Drücke die Nase mit W leicht nach unten, bis der Horizont gerade ist.', check: (c) => c.hold(c.fm.rpm < 2450 && Math.abs(c.st.pitch) < 6, 3) },
-      { title: 'Trimmen', body: 'Mit Pfeil hoch und runter trimmst du das Flugzeug, bis es ohne W und S die Höhe hält. Variometer nahe null.', check: (c) => c.hold(Math.abs(c.st.vsLag) < 200 && Math.abs(c.fm.controls.elevator) < 0.05, 4) },
+      { title: 'Trimmen', body: 'Lass W und S los: Die Flughilfe trimmt automatisch und hält die Höhe, Variometer nahe null. Ohne Flughilfe trimmst du selbst mit Pfeil hoch und runter.', check: (c) => c.hold(Math.abs(c.st.vsLag) < 200 && Math.abs(c.fm.controls.elevator) < 0.05, 4) },
       { title: 'Lektion geschafft!', body: 'Stark! Fliege frei weiter oder öffne mit ESC das Menü und starte Lektion 2.', final: true },
     ],
   },
@@ -32,7 +32,7 @@ export const LESSONS = [
     steps: [
       { title: 'Geradeausflug', body: 'Du fliegst in 1600 Fuß über Grund. Lass die Steuerung los und beobachte den künstlichen Horizont.', check: (c) => c.t > 7 },
       { title: 'Rechtskurve', body: 'Neige das Flugzeug mit D auf etwa 20 Grad nach rechts. Die Querlage liest du oben am künstlichen Horizont ab.', check: (c) => c.hold(c.st.roll > 14, 1.5) },
-      { title: 'Kurve halten', body: 'In der Kurve sinkt die Nase: ziehe leicht mit S. Halte die Kurve, bis der Kurskreisel etwa 165 zeigt.', check: (c) => c.headingNear(c.startHdg + 90, 12) },
+      { title: 'Kurve halten', body: 'Lass die Tasten los: Das Flugzeug hält die Schräglage und die Höhe. Warte, bis der Kurskreisel etwa 165 zeigt.', check: (c) => c.headingNear(c.startHdg + 90, 12) },
       { title: 'Ausleiten', body: 'Stelle die Flügel mit A wieder gerade.', check: (c) => c.hold(Math.abs(c.st.roll) < 5, 1.5) },
       { title: 'Linkskurve', body: 'Jetzt eine Linkskurve mit A zurück auf Kurs 075. Etwas Seitenruder mit Q hält die Kugel im Wendezeiger mittig.', check: (c) => c.headingNear(c.startHdg, 10) && Math.abs(c.st.roll) < 10 },
       { title: 'Navigation mit GPS', body: 'Die Karte in der Mitte zeigt pinke Flughäfen. Fliege nach Seehafen (SEH). Unten im GPS stehen Entfernung und Kurs.', check: (c) => c.distTo('SEH') < 3500 },

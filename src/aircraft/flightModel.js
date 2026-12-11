@@ -110,6 +110,8 @@ export class FlightModel {
     this.vel.y = Math.sin(gamma) * speed;
     this.controls.elevator = 0; this.controls.aileron = 0; this.controls.rudder = 0;
     this._bankHold = null;
+    this._gammaHold = null;
+    this._pitchI = 0;
     this.controls.throttle = throttle;
     this.controls.trim = trim;
     this.controls.brake = 0;
@@ -251,9 +253,39 @@ export class FlightModel {
       if (Math.abs(c.aileron) > 0.05 || Math.abs(bank) > 65 * RAD) this._bankHold = null;
       else if (this._bankHold === null && Math.abs(p) < 4 * RAD) this._bankHold = Math.abs(bank) < 4 * RAD ? 0 : bank;
       if (this._bankHold !== null) levelRoll = clamp(-A.assistBankHold * (bank - this._bankHold), -0.01, 0.01);
-      // stall protection: the elevator cannot pull the wing past ~3 deg below the stall
+      // pitch hold with automatic trim: as soon as W/S are released, hold
+      // the current flight path (near level -> exactly
+      // level). Kills the phugoid, so the nose no longer rears up or
+      // porpoises on its own when power or speed change.
       const aLimit = aStall - 3 * RAD;
-      if (c.elevator > 0 && alpha > aLimit) elevIn -= Math.min(c.elevator, (alpha - aLimit) * 3 * -A.Cma / A.Cmde);
+      const cbc = Math.max(cb, 0.5);
+      const qT = Math.abs(bank) < 1.05 ? (G / Math.max(V, 20)) * (1 / cbc - cbc) : 0;
+      const qBody = qr - qT; // pitch rate apart from the turn itself
+      const gamma = Math.asin(clamp(this.vel.y / Math.max(this.vel.length(), 1), -1, 1));
+      if (Math.abs(c.elevator) > 0.04 || Math.abs(bank) > 65 * RAD || qd < 50) this._gammaHold = null;
+      else if (this._gammaHold === null) {
+        // lead the capture by the pitch motion the pilot started, so a short tap counts
+        const g = gamma + clamp(qBody, -8 * RAD, 8 * RAD) * 0.25;
+        this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : clamp(g, -15 * RAD, 8 * RAD);
+      }
+      if (this._gammaHold !== null) {
+        // never hold a climb the wing cannot sustain: ease the target down when slow
+        const vMin = (sp.vspeeds.vs1 * (1 - flapFrac) + sp.vspeeds.vs0 * flapFrac) * 0.5144 * 1.3;
+        // (with climb power it only gives way down to level flight)
+        const floor = c.throttle > 0.7 ? Math.min(this._gammaHold, 0) : -20 * RAD;
+        const tgt = Math.max(floor, this._gammaHold - Math.max(0, vMin - V) * 0.06);
+        const qCmd = clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
+        const qErr = qCmd - qBody;
+        const gain = clamp(980 / Math.max(qTail, 1), 0.4, 2.5); // elevator power grows with q
+        if (!(alpha > aLimit && qErr > 0)) this._pitchI = clamp(this._pitchI + qErr * A.assistPitchI * gain * dt, -0.7, 0.7);
+        elevIn += qErr * A.assistPitchP * gain;
+      }
+      elevIn += this._pitchI;
+      // stall protection: the elevator cannot pull the wing past ~3 deg below the stall
+      if (elevIn > 0 && alpha > aLimit) elevIn -= Math.min(elevIn, (alpha - aLimit) * 3 * -A.Cma / A.Cmde);
+    } else {
+      this._gammaHold = null;
+      if (this.state.onGround || !this.assist) this._pitchI = 0;
     }
     const elev = clamp(elevIn + c.trim, -1, 1);
     const Cnb = A.Cnb + (assist ? A.assistCnb : 0); // assist: auto-coordination (kills sideslip)

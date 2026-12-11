@@ -20,7 +20,7 @@ export const CESSNA_172 = {
     Cm0: 0.035, Cma: -0.95, Cmde: 0.3, Cmq: -14, Cmflap: -0.115,
     Cnb: 0.1, Cnda: 0.0, Cndr: 0.016, Cnr: -0.12, Cnp: -0.01,
     stallWingDrop: 0.012,
-    assistBankHold: 0.06, assistCnb: 0.08,
+    assistBankHold: 0.06, assistCnb: 0.08, assistPitchP: 2.0, assistPitchI: 1.2,
   },
   engine: {
     maxPower: 112000, idleRpm: 650, staticRpm: 2300, maxRpm: 2750, rpmPerMs: 7,
