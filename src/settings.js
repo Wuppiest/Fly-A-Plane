@@ -10,6 +10,7 @@ export const DEFAULTS = {
   voice: true,
   trees: 'normal', // few | normal | many
   controlSens: 1,
+  assist: true, // Flughilfe: Kurvenhilfe, Flächen-Nivellierung, automatische Koordination
 };
 
 export const settings = { ...DEFAULTS };

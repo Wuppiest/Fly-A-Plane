@@ -52,6 +52,7 @@ export class FlightModel {
     this.quat = new THREE.Quaternion();
     this.omega = new THREE.Vector3();
     this.controls = { elevator: 0, aileron: 0, rudder: 0, throttle: 0, trim: 0, brake: 0, parkingBrake: false };
+    this.assist = true; // stabilising flight assist (settings)
     this.flapIndex = 0;
     this.flapsDeg = 0;
     this.gearDown = true;
@@ -224,13 +225,31 @@ export class FlightModel {
     _Fb.z -= thrust;
 
     // moments (standard sign: roll right, pitch up, yaw right)
-    const elev = clamp(c.elevator + c.trim, -1, 1);
+    const assist = this.assist && !this.state.onGround;
+    let elevIn = c.elevator;
+    let levelRoll = 0;
+    if (assist) {
+      _right.set(1, 0, 0).applyQuaternion(q);
+      _up.set(0, 1, 0).applyQuaternion(q);
+      const bank = Math.atan2(-_right.y, _up.y);
+      const cb = Math.cos(bank);
+      // turn assist: add exactly the back pressure a banked turn needs (n = 1/cos bank)
+      if (Math.abs(bank) < 1.05 && qd > 50 && Math.abs(c.elevator) < 0.6) {
+        const clTrim = (sp.mass * G) / (qd * S);
+        const dAlpha = (1 / Math.max(cb, 0.5) - 1) * clTrim / A.CLa;
+        elevIn += clamp((-A.Cma * dAlpha) / A.Cmde * (qd / qTail), 0, 0.35);
+      }
+      // gentle wing leveller when the ailerons are neutral
+      if (Math.abs(c.aileron) < 0.05) levelRoll = -A.assistLevel * Math.sin(bank) * (Math.abs(bank) < 1.4 ? 1 : 0);
+    }
+    const elev = clamp(elevIn + c.trim, -1, 1);
+    const Cnb = A.Cnb + (assist ? A.assistCnb : 0); // assist: auto-coordination (kills sideslip)
     const rateK = 0.25 * rho * V * S; // qd*S * (x / 2V)
-    const Lroll = qd * S * b * (A.Clb * beta + A.Clda * c.aileron + stallRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
+    const Lroll = qd * S * b * (A.Clb * beta + A.Clda * c.aileron + stallRoll + levelRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
     const Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * alpha + A.Cmflap * flapFrac) + qTail * S * cbar * A.Cmde * elev + rateK * cbar * cbar * A.Cmq * qr
       + thrust * (E.thrustPitchArm || 0);
-    const Nyaw = qd * S * b * (A.Cnb * beta + A.Cnda * c.aileron) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
-      - thrust * (E.pFactor || 0) * (this.state.onGround ? 1 : 0.3);
+    const Nyaw = qd * S * b * (Cnb * beta + A.Cnda * c.aileron) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
+      - (this.assist ? 0 : thrust * (E.pFactor || 0) * (this.state.onGround ? 1 : 0.3));
     // body torque in our axes: x pitch-up, y yaw-left, z roll-left
     _Tw.set(Mpitch, -Nyaw, -Lroll);
 

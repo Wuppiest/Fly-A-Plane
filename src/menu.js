@@ -114,6 +114,7 @@ export class Menu {
     bind('#set-mouse', 'mouseSens', Number);
     bind('#set-control', 'controlSens', Number);
     bind('#set-invert', 'invertY');
+    bind('#set-assist', 'assist');
     bind('#set-volume', 'volume', Number);
     bind('#set-voice', 'voice');
   }

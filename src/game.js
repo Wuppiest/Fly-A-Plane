@@ -95,6 +95,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.audio.setVolume(settings.volume);
     this.voice.enabled = !!settings.voice;
+    if (this.player) this.player.fm.assist = settings.assist !== false;
     this.resize();
   }
 
