@@ -60,7 +60,8 @@ export class PlayerAircraft {
     this.input.rudder = move(this.input.rudder, tgtR, 2.0, 3.0);
     // soften the surfaces at high speed (stick forces grow with airspeed)
     const ias = fm.state.iasKt || 0;
-    const soft = 1 - 0.4 * clamp((ias - 70) / 60, 0, 1);
+    // (fly-by-wire aircraft command rates, the computer does the softening)
+    const soft = fm.spec.fbw && fm.assist ? 1 : 1 - 0.4 * clamp((ias - 70) / 60, 0, 1);
     // progressive curve: short taps give fine corrections, holding the key
     // still reaches full deflection
     const e = this.input.elevator;
@@ -104,11 +105,13 @@ export class PlayerAircraft {
     if (p.tailWheel) p.tailWheel.rotation.y = c.rudder * 0.4;
     if (p.animate) p.animate(fm, c, dt);
     // propeller: real blades at low rpm, translucent disc when spinning fast
-    this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);
-    p.prop.rotation.z = this.propAngle;
-    const spin = clamp((fm.rpm - 500) / 900, 0, 1);
-    p.propDisc.material.opacity = spin * 0.035;
-    p.prop.visible = spin < 0.6;
+    if (p.prop) {
+      this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);
+      p.prop.rotation.z = this.propAngle;
+      const spin = clamp((fm.rpm - 500) / 900, 0, 1);
+      p.propDisc.material.opacity = spin * 0.035;
+      p.prop.visible = spin < 0.6;
+    }
 
     // ---------- head / camera ----------
     if (input) {

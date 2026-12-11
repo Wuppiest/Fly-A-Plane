@@ -31,6 +31,12 @@ npm run build   # erzeugt dist/game.js
 - **Piper J-3 Cub**: Spornrad-Klassiker mit 65 PS, offenem Rohrrahmen-Cockpit, Dachfenster,
   Steuerknüppel, Drahtschwimmer als Tankanzeige und Hand-GPS; keine Klappen, steht auf dem
   Spornrad mit der Nase hoch und hebt schon bei etwa 40 kt ab
+- **F-22 Raptor**: Kampfjet mit Nachbrenner (Schub über 85 %), Schubvektorsteuerung,
+  einziehbarem Fahrwerk (G) und Fly-by-Wire: mit Flughilfe steuern W/S/A/D Nick- und Rollrate
+  (bis 9 g, 240°/s, Anstellwinkel-Begrenzung, Rückenflug wird gehalten). Glascockpit mit
+  Head-up-Display (Horizontleiter und Flugbahnmarker liegen auf dem echten Horizont),
+  Triebwerks-, Karten- und Fluglagebildschirm; Mach 1,6 in großer Höhe. Ohne Flughilfe
+  sind Manöver jenseits des Strömungsabrisses möglich, aber über 13 g bricht die Zelle.
 - **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
   Booten und 5 Flughäfen (Asphalt- und Graspisten)
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
@@ -44,9 +50,9 @@ npm run build   # erzeugt dist/game.js
 | W / S | Nase runter / hoch |
 | A / D | Rollen links / rechts |
 | Q / E | Seitenruder links / rechts |
-| Leertaste / Shift | Mehr / weniger Schub |
+| Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
-| G | Fahrwerk (bei Cessna und Cub fest) |
+| G | Fahrwerk ein-/ausfahren (F-22; Cessna und Cub fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |
@@ -68,5 +74,5 @@ npm run build   # erzeugt dist/game.js
   in festen Millimeter-Ebenen, und der Renderer nutzt einen logarithmischen Tiefenpuffer.
 - Die Bodenhöhe für die Physik wird exakt aus den gerenderten Dreiecken berechnet, die Räder
   stehen also immer sichtbar auf dem Boden.
-- Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js` oder `src/aircraft/cub.js`)
+- Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js` oder `src/aircraft/raptor.js`)
   ergänzen; das Fahrwerk unterstützt bereits Einziehfahrwerke (Taste G).

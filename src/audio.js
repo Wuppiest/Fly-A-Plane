@@ -67,6 +67,14 @@ export class AudioEngine {
     const flapF = ctx.createBiquadFilter(); flapF.type = 'lowpass'; flapF.frequency.value = 600;
     this.flapGain = ctx.createGain(); this.flapGain.gain.value = 0;
     this.flapOsc.connect(flapF); flapF.connect(this.flapGain); this.flapGain.connect(this.master); this.flapOsc.start();
+    // jet: turbine whine, core roar (engine noise layer) and afterburner rumble
+    this.whineOsc = ctx.createOscillator(); this.whineOsc.type = 'sine';
+    this.whineGain = ctx.createGain(); this.whineGain.gain.value = 0;
+    this.whineOsc.connect(this.whineGain); this.whineGain.connect(this.cabin); this.whineOsc.start();
+    const an = noise();
+    this.abFilter = ctx.createBiquadFilter(); this.abFilter.type = 'lowpass'; this.abFilter.frequency.value = 160;
+    this.abGain = ctx.createGain(); this.abGain.gain.value = 0;
+    an.connect(this.abFilter); this.abFilter.connect(this.abGain); this.abGain.connect(this.master);
     this.ready = true;
   }
 
@@ -79,7 +87,7 @@ export class AudioEngine {
   mute(on) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
-    if (on) for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.windGain, this.rumbleGain, this.hornGain, this.flapGain]) g.gain.setTargetAtTime(0, t, 0.08);
+    if (on) for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.windGain, this.rumbleGain, this.hornGain, this.flapGain, this.whineGain, this.abGain]) g.gain.setTargetAtTime(0, t, 0.08);
   }
 
   update(fm) {
@@ -87,8 +95,25 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     const st = fm.state;
     const rpm = fm.rpm;
-    const fire = (rpm / 60) * 2; // 4-cyl 4-stroke firing frequency
     const run = fm.engineRunning && !fm.crashed;
+    if (fm.spec.engine.type === 'jet') {
+      this.updateJet(fm, t, run);
+    } else {
+      this.whineGain.gain.setTargetAtTime(0, t, 0.1);
+      this.abGain.gain.setTargetAtTime(0, t, 0.1);
+      this.updatePiston(fm, t, rpm, run);
+    }
+    const v = st.tas || 0;
+    this.windFilter.frequency.setTargetAtTime(400 + v * 18, t, 0.1);
+    this.windGain.gain.setTargetAtTime(fm.crashed ? 0 : Math.min(0.32, (v / 60) ** 2 * 0.16), t, 0.1);
+    const rumble = st.onGround && !fm.crashed ? Math.min(0.5, st.groundSpeedMs / 20) * (st.surface === 'asphalt' ? 0.5 : 1) : 0;
+    this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.05);
+    this.hornGain.gain.setTargetAtTime(st.stall && !fm.crashed ? 0.11 : 0, t, 0.03);
+    this.flapGain.gain.setTargetAtTime(fm.flapsMoving ? 0.03 : 0, t, 0.05);
+  }
+
+  updatePiston(fm, t, rpm, run) {
+    const fire = (rpm / 60) * 2; // 4-cyl 4-stroke firing frequency
     this.engOsc.frequency.setTargetAtTime(Math.max(20, fire), t, 0.05);
     this.engSub.frequency.setTargetAtTime(Math.max(10, fire / 2), t, 0.05);
     this.engFilter.frequency.setTargetAtTime(250 + rpm * 0.35, t, 0.05);
@@ -98,13 +123,16 @@ export class AudioEngine {
     this.propGain.gain.setTargetAtTime(run ? 0.05 + 0.08 * (rpm / 2700) : Math.min(0.04, rpm / 20000), t, 0.08);
     this.engNoiseFilter.frequency.setTargetAtTime(300 + rpm * 0.5, t, 0.1);
     this.engNoiseGain.gain.setTargetAtTime(run ? 0.02 + 0.05 * fm.controls.throttle : 0, t, 0.1);
-    const v = st.tas || 0;
-    this.windFilter.frequency.setTargetAtTime(400 + v * 18, t, 0.1);
-    this.windGain.gain.setTargetAtTime(fm.crashed ? 0 : Math.min(0.32, (v / 60) ** 2 * 0.16), t, 0.1);
-    const rumble = st.onGround && !fm.crashed ? Math.min(0.5, st.groundSpeedMs / 20) * (st.surface === 'asphalt' ? 0.5 : 1) : 0;
-    this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.05);
-    this.hornGain.gain.setTargetAtTime(st.stall && !fm.crashed ? 0.11 : 0, t, 0.03);
-    this.flapGain.gain.setTargetAtTime(fm.flapsMoving ? 0.03 : 0, t, 0.05);
+  }
+
+  updateJet(fm, t, run) {
+    const n = fm.spool, ab = fm.ab;
+    for (const g of [this.engGain, this.propGain]) g.gain.setTargetAtTime(0, t, 0.1);
+    this.whineOsc.frequency.setTargetAtTime(380 + fm.rpm * 9, t, 0.15);
+    this.whineGain.gain.setTargetAtTime(run ? 0.025 + 0.035 * n : Math.min(0.02, fm.rpm / 1500), t, 0.15);
+    this.engNoiseFilter.frequency.setTargetAtTime(220 + 520 * n, t, 0.15);
+    this.engNoiseGain.gain.setTargetAtTime(run ? 0.04 + 0.16 * n : 0, t, 0.2);
+    this.abGain.gain.setTargetAtTime(run ? ab * 0.55 : 0, t, 0.25);
   }
 
   burst({ freq = 800, q = 1, dur = 0.2, gain = 0.3, type = 'bandpass', toCabin = false }) {

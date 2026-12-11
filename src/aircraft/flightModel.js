@@ -2,7 +2,7 @@
 // Body frame: +X right wing, +Y up, -Z forward (nose).
 // omega (body rates): x = pitch-up, y = yaw-left, z = roll-left (right-hand rule).
 import * as THREE from 'three';
-import { clamp } from '../util/noise.js';
+import { clamp, smoothstep } from '../util/noise.js';
 
 const G = 9.81;
 const RAD = Math.PI / 180;
@@ -58,6 +58,9 @@ export class FlightModel {
     this.gearDown = true;
     this.gearPos = 1;
     this.rpm = 0;
+    this.spool = 0; // jet: core speed 0 (idle) .. 1 (military power)
+    this.ab = 0; // jet: afterburner 0..1
+    this.surf = { elev: 0, ail: 0, rud: 0 }; // actual surface commands (after the flight assist)
     this.engineRunning = true;
     this.fuel = { left: spec.fuel.capacity / 2, right: spec.fuel.capacity / 2 };
     this.wheels = spec.gear.wheels.map((w) => ({
@@ -72,7 +75,7 @@ export class FlightModel {
     this.state = {
       ias: 0, tas: 0, gs: 0, alpha: 0, beta: 0, altFt: 0, aglFt: 0, vsFpm: 0, vsLag: 0,
       pitch: 0, roll: 0, hdg: 0, track: 0, turnRate: 0, ball: 0, onGround: true, stall: false,
-      gLoad: 1, surface: 'asphalt', groundSpeedMs: 0,
+      gLoad: 1, surface: 'asphalt', groundSpeedMs: 0, mach: 0,
     };
     this._prevHdg = 0;
     this._airborneTime = 0;
@@ -80,7 +83,7 @@ export class FlightModel {
   }
 
   /** place the aircraft; onGround => resting on its wheels at (x,z) */
-  reset({ x, z, y, headingDeg, speed = 0, onGround = true, flapIndex = 0, throttle = 0, pitchDeg = 0 }) {
+  reset({ x, z, y, headingDeg, speed = 0, onGround = true, flapIndex = 0, throttle = 0, pitchDeg = 0, gearUp = false }) {
     this.crashed = false;
     this.crashReason = '';
     this.events.length = 0;
@@ -126,10 +129,18 @@ export class FlightModel {
     this.controls.trim = onGround ? (this.spec.takeoffTrim || 0) : trim;
     this.controls.brake = 0;
     this.controls.parkingBrake = false;
-    this.rpm = throttle > 0 || !onGround ? this.spec.engine.idleRpm + throttle * 1500 : this.spec.engine.idleRpm;
+    const E = this.spec.engine;
+    if (E.type === 'jet') {
+      this.spool = Math.min(1, throttle / E.milAt);
+      this.ab = 0;
+      this.rpm = E.idleN + (100 - E.idleN) * this.spool;
+    } else {
+      this.rpm = throttle > 0 || !onGround ? E.idleRpm + throttle * 1500 : E.idleRpm;
+    }
     this.engineRunning = true;
     this.fuel.left = this.fuel.right = this.spec.fuel.capacity / 2;
-    this.gearDown = true; this.gearPos = 1;
+    this.gearDown = !(gearUp && !onGround && this.spec.gear.retractable);
+    this.gearPos = this.gearDown ? 1 : 0;
     for (const w of this.wheels) { w.contact = w.wasContact = onGround; w.compression = 0; }
     this._airborneTime = onGround ? 0 : 30;
     this.state.onGround = onGround;
@@ -163,6 +174,12 @@ export class FlightModel {
     const flapMax = sp.flaps.positions[sp.flaps.positions.length - 1];
     const flapFrac = flapMax > 0 ? this.flapsDeg / flapMax : 0;
 
+    if (sp.gear.retractable) {
+      const gt = dt / (sp.gear.transitSec || 5);
+      const tgt = this.gearDown ? 1 : 0;
+      this.gearMoving = Math.abs(tgt - this.gearPos) > 1e-4;
+      this.gearPos += clamp(tgt - this.gearPos, -gt, gt);
+    }
     const rho = airDensity(this.pos.y);
     const sigma = rho / 1.225;
     const fuelTotal = this.fuel.left + this.fuel.right;
@@ -179,23 +196,46 @@ export class FlightModel {
     const beta = V > 0.5 ? Math.asin(clamp(v / V, -1, 1)) : 0;
     const qd = 0.5 * rho * V * V;
 
-    // ---------- engine & propeller ----------
-    const thr = this.engineRunning ? c.throttle : 0;
-    const targetRpm = this.engineRunning
-      ? E.idleRpm + thr * (E.staticRpm - E.idleRpm) + Math.min(V, 70) * E.rpmPerMs * (0.3 + 0.7 * thr)
-      : Math.min(V, 70) * 12;
-    this.rpm += (Math.min(targetRpm, E.maxRpm) - this.rpm) * Math.min(1, dt / 0.7);
-    const power = this.engineRunning ? E.maxPower * Math.pow(sigma, 1.1) * (0.04 + 0.96 * thr) : 0;
-    let thrust = Math.min(power * E.staticThrustPerWatt, (power * E.propEfficiency) / Math.max(V, 1));
-    thrust -= (1 - thr) * V * E.windmillDrag;
-    if (this.engineRunning) {
-      const gph = (E.gphIdle ?? 1.8) + (E.gphRange ?? 9.5) * thr * sigma;
+    // ---------- engine ----------
+    const Ta = Math.max(216.65, 288.15 - 0.0065 * this.pos.y);
+    const mach = V / (20.05 * Math.sqrt(Ta));
+    let thrust, qTail, gph = 0;
+    if (E.type === 'jet') {
+      // turbofan: the core spools up with a lag, the afterburner lights above military power
+      const thr = this.engineRunning ? c.throttle : 0;
+      const dry = Math.min(thr / E.milAt, 1);
+      const abCmd = thr > E.milAt ? (thr - E.milAt) / (1 - E.milAt) : 0;
+      this.spool += (dry - this.spool) * Math.min(1, dt / (dry > this.spool ? E.spoolUp : E.spoolDown));
+      this.ab += ((this.spool > 0.92 ? abCmd : 0) - this.ab) * Math.min(1, dt / 0.5);
+      if (this.engineRunning) {
+        this.rpm = E.idleN + (100 - E.idleN) * this.spool;
+        thrust = (E.idleThrust + (E.milThrust - E.idleThrust) * this.spool + (E.abThrust - E.milThrust) * this.ab)
+          * Math.pow(sigma, 0.75) * (1 + 0.18 * mach * mach);
+        gph = (E.gphIdle + E.gphMil * this.spool + E.gphAb * this.ab) * sigma;
+      } else {
+        this.spool = 0; this.ab = 0;
+        this.rpm += (Math.min(V * 0.2, 25) - this.rpm) * Math.min(1, dt / 3);
+        thrust = -0.004 * qd * A.S;
+      }
+      qTail = qd;
+    } else {
+      const thr = this.engineRunning ? c.throttle : 0;
+      const targetRpm = this.engineRunning
+        ? E.idleRpm + thr * (E.staticRpm - E.idleRpm) + Math.min(V, 70) * E.rpmPerMs * (0.3 + 0.7 * thr)
+        : Math.min(V, 70) * 12;
+      this.rpm += (Math.min(targetRpm, E.maxRpm) - this.rpm) * Math.min(1, dt / 0.7);
+      const power = this.engineRunning ? E.maxPower * Math.pow(sigma, 1.1) * (0.04 + 0.96 * thr) : 0;
+      thrust = Math.min(power * E.staticThrustPerWatt, (power * E.propEfficiency) / Math.max(V, 1));
+      thrust -= (1 - thr) * V * E.windmillDrag;
+      if (this.engineRunning) gph = (E.gphIdle ?? 1.8) + (E.gphRange ?? 9.5) * thr * sigma;
+      // slipstream: extra dynamic pressure over the tail from the propeller
+      qTail = qd + E.slipstream * Math.max(0, thrust);
+    }
+    if (gph > 0) {
       const burn = (gph / 3600) * dt;
       this.fuel.left = Math.max(0, this.fuel.left - burn / 2);
       this.fuel.right = Math.max(0, this.fuel.right - burn / 2);
     }
-    // slipstream: extra dynamic pressure over the tail from the propeller
-    const qTail = qd + E.slipstream * Math.max(0, thrust);
 
     // ---------- aerodynamic coefficients ----------
     const p = -this.omega.z, qr = this.omega.x, r = -this.omega.y; // std roll/pitch/yaw rates
@@ -206,7 +246,7 @@ export class FlightModel {
     if (alpha > aStall) {
       const clMax = A.CL0 + A.CLflap * flapFrac + A.CLa * aStall;
       const t = clamp((alpha - aStall) / (8 * RAD), 0, 1);
-      CL = clMax * (1 - t) + (1.05 * Math.sin(2 * alpha)) * t;
+      CL = clMax * (1 - t) + ((A.postStallCL ?? 1.05) * Math.sin(2 * alpha)) * t;
       CL = Math.min(CL, clMax);
     } else if (alpha < -A.alphaStallNeg) {
       const clMin = A.CL0 + A.CLflap * flapFrac - A.CLa * A.alphaStallNeg;
@@ -218,7 +258,8 @@ export class FlightModel {
     const agl = this.state.aglM ?? 100;
     const hb = Math.max(0.05, agl / b);
     const ge = (16 * hb * hb) / (1 + 16 * hb * hb);
-    const CD = A.CD0 + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0));
+    const CD = A.CD0 + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
+      + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0);
     const CY = A.CYb * beta + A.CYdr * c.rudder * (qTail / Math.max(qd, 1)) * 0.6;
 
     // stall buffet / wing drop
@@ -240,7 +281,11 @@ export class FlightModel {
 
     // moments (standard sign: roll right, pitch up, yaw right)
     const assist = this.assist && !this.state.onGround;
-    let elevIn = c.elevator;
+    // fly-by-wire (fighters, with the assist on): the stick commands pitch
+    // and roll rates, the computer moves the surfaces and keeps g and AoA in limits
+    const F = assist && sp.fbw ? sp.fbw : null;
+    let elevIn = F ? 0 : c.elevator;
+    let ailIn = c.aileron;
     let levelRoll = 0;
     if (assist) {
       _right.set(1, 0, 0).applyQuaternion(q);
@@ -250,7 +295,7 @@ export class FlightModel {
       // turn assist: add the back pressure a level banked turn needs:
       // extra lift (n = 1/cos bank) plus the turn's own pitch rate, which
       // the pitch damping would otherwise fight
-      if (Math.abs(bank) < 1.05 && qd > 50 && Math.abs(c.elevator) < 0.6) {
+      if (!F && Math.abs(bank) < 1.05 && qd > 50 && Math.abs(c.elevator) < 0.6) {
         const cbc = Math.max(cb, 0.5);
         const clTrim = (sp.mass * G) / (qd * S);
         const dAlpha = (1 / cbc - 1) * clTrim / A.CLa;
@@ -261,9 +306,24 @@ export class FlightModel {
       // bank hold: once the ailerons are released and the roll has stopped,
       // keep that bank (shallow banks snap to wings level). Nothing pulls
       // the aircraft back out of a turn the pilot has set up.
-      if (Math.abs(c.aileron) > 0.05 || Math.abs(bank) > 65 * RAD) this._bankHold = null;
-      else if (this._bankHold === null && Math.abs(p) < 4 * RAD) this._bankHold = Math.abs(bank) < 4 * RAD ? 0 : bank;
-      if (this._bankHold !== null) levelRoll = clamp(-A.assistBankHold * (bank - this._bankHold), -0.01, 0.01);
+      // (fly-by-wire also holds inverted flight; near 180 deg it snaps to exactly inverted)
+      const inverted = F && Math.abs(bank) > 115 * RAD;
+      if (Math.abs(c.aileron) > 0.05 || (Math.abs(bank) > 65 * RAD && !inverted)) this._bankHold = null;
+      else if (this._bankHold === null && Math.abs(p) < 4 * RAD) {
+        this._bankHold = Math.abs(bank) < 4 * RAD ? 0 : inverted && Math.abs(bank) > 160 * RAD ? Math.PI * Math.sign(bank) : bank;
+      }
+      if (F) {
+        // roll-rate command with feed-forward: the same roll rate at any speed
+        let pCmd = 0;
+        if (Math.abs(c.aileron) > 0.05) pCmd = c.aileron * F.pMax;
+        else if (this._bankHold !== null) {
+          let e = bank - this._bankHold;
+          if (e > Math.PI) e -= 2 * Math.PI; else if (e < -Math.PI) e += 2 * Math.PI;
+          pCmd = clamp(-e * 2, -0.5, 0.5);
+        }
+        const ff = (-A.Clp * b) / (2 * Math.max(V, 20) * A.Clda);
+        ailIn = clamp((pCmd + 1.5 * (pCmd - p)) * ff, -1, 1);
+      } else if (this._bankHold !== null) levelRoll = clamp(-A.assistBankHold * (bank - this._bankHold), -0.01, 0.01);
       // pitch hold with automatic trim: as soon as W/S are released, hold
       // the current flight path (near level -> exactly
       // level). Kills the phugoid, so the nose no longer rears up or
@@ -273,23 +333,61 @@ export class FlightModel {
       const qT = Math.abs(bank) < 1.05 ? (G / Math.max(V, 20)) * (1 / cbc - cbc) : 0;
       const qBody = qr - qT; // pitch rate apart from the turn itself
       const gamma = Math.asin(clamp(this.vel.y / Math.max(this.vel.length(), 1), -1, 1));
-      if (Math.abs(c.elevator) > 0.04 || Math.abs(bank) > 65 * RAD || qd < 50) this._gammaHold = null;
-      else if (this._gammaHold === null) {
+      const stick = Math.abs(c.elevator) > 0.04;
+      if (stick) this._lastHold = null;
+      if (stick || (Math.abs(bank) > 65 * RAD && !inverted) || qd < 50) {
+        // remember the path held before a roll, so rolling through doesn't leave a dive behind
+        if (!stick && this._gammaHold !== null) this._lastHold = this._gammaHold;
+        this._gammaHold = null;
+      } else if (this._gammaHold === null) {
         // lead the capture by the pitch motion the pilot started, so a short tap counts
-        const g = gamma + clamp(qBody, -8 * RAD, 8 * RAD) * 0.25;
-        this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : clamp(g, -15 * RAD, 8 * RAD);
+        let g = gamma + clamp(qBody, -8 * RAD, 8 * RAD) * 0.25;
+        if (this._lastHold != null && Math.abs(g - this._lastHold) < 12 * RAD) g = this._lastHold;
+        this._lastHold = null;
+        // fly-by-wire only holds moderate climbs/dives; steeper it simply holds the attitude
+        if (!F) this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : clamp(g, -15 * RAD, 8 * RAD);
+        else if (Math.abs(g) < 30 * RAD) this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : g;
       }
-      if (this._gammaHold !== null) {
+      let qCmd = null;
+      if (F && stick) {
+        const vv = Math.max(V, 30);
+        // power-approach mode with the gear down: half the pitch rate for a fine flare
+        const qm = F.qMax * (this.gearPos > 0.5 ? 0.5 : 1);
+        qCmd = c.elevator > 0
+          ? c.elevator * Math.min(qm, ((F.gMax - 1) * G) / vv)
+          : c.elevator * Math.min(qm, ((1 - F.gMin) * G) / vv);
+      } else if (this._gammaHold !== null) {
         // never hold a climb the wing cannot sustain: ease the target down when slow
-        const vMin = (sp.vspeeds.vs1 * (1 - flapFrac) + sp.vspeeds.vs0 * flapFrac) * 0.5144 * 1.3;
+        const vMin = (sp.vspeeds.vs1 * (1 - flapFrac) + sp.vspeeds.vs0 * flapFrac) * 0.5144 * (A.assistVminFactor ?? 1.3);
         // (with climb power it only gives way down to level flight)
         const floor = c.throttle > 0.7 ? Math.min(this._gammaHold, 0) : -20 * RAD;
         const tgt = Math.max(floor, this._gammaHold - Math.max(0, vMin - V) * 0.06);
-        let qCmd = clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
-        // close to the stall: lower the nose briskly, whatever the hold says
+        qCmd = F ? clamp((tgt - gamma) * 0.8, -6 * RAD, 6 * RAD) : clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
+        if (inverted) qCmd = -qCmd; // upside down, "nose up" points at the ground
+      } else if (F) qCmd = 0; // steep or inverted: hold the attitude
+      if (qCmd !== null) {
+        // close to the stall: lower the nose briskly, whatever was commanded
         if (alpha > aLimit) qCmd = Math.min(qCmd, -(alpha - aLimit) * 3);
+        if (F) {
+          if (alpha > F.alphaMax) qCmd = Math.min(qCmd, -(alpha - F.alphaMax) * 3);
+          const n = this.state.gLoad;
+          if (n > F.gMax) qCmd = Math.min(qCmd, -(n - F.gMax) * 0.2);
+          if (n < F.gMin) qCmd = Math.max(qCmd, (F.gMin - n) * 0.2);
+        }
         const qErr = qCmd - qBody;
-        const gain = clamp(980 / Math.max(qTail, 1), 0.4, 2.5); // elevator power grows with q
+        // elevator power (tail + thrust vectoring) sets the loop gain
+        const Mde = qTail * S * cbar * A.Cmde + Math.max(0, thrust) * (E.tvArm || 0) * (E.tvMax || 0);
+        const gain = clamp((A.assistGainRef ?? 980 * S * cbar * A.Cmde) / Math.max(Mde, 1), A.assistGainMin ?? 0.4, 2.5);
+        if (F) {
+          // model-based feed-forward: the elevator that gives the commanded pitch
+          // rate in steady state (lift for the load factor, pitch damping)
+          const qTot = qCmd + qT;
+          const n = (V * qTot) / G + Math.cos(gamma) * cb;
+          const mNow = sp.mass + (this.fuel.left + this.fuel.right) * 2.72 - sp.fuel.capacity * 1.36;
+          const aReq = clamp((n * mNow * G / Math.max(qd * S, 1) - A.CL0 - A.CLflap * flapFrac) / A.CLa, -A.alphaStallNeg, F.alphaMax);
+          const cmReq = A.Cm0 + A.Cma * aReq + A.Cmflap * flapFrac + A.Cmq * qTot * cbar / (2 * Math.max(V, 20));
+          elevIn += clamp((-cmReq * qd * S * cbar) / Math.max(Mde, 1), -1, 1);
+        }
         if (!(alpha > aLimit && qErr > 0)) this._pitchI = clamp(this._pitchI + qErr * A.assistPitchI * gain * dt, -0.7, 0.7);
         elevIn += qErr * A.assistPitchP * gain;
       }
@@ -299,15 +397,23 @@ export class FlightModel {
       if (alpha > aLimit) elevIn = Math.min(elevIn, 0.15) - (alpha - aLimit) * 3 * -A.Cma / A.Cmde;
     } else {
       this._gammaHold = null;
-      if (this.state.onGround || !this.assist) this._pitchI = 0;
+      const fbwGround = this.assist && sp.fbw && this.state.onGround && V > 30;
+      if (fbwGround) {
+        // fly-by-wire ground mode: gentle rotation on takeoff (no tail strike) and,
+        // after touchdown, the flare trim bleeds off so the nose comes down softly
+        this._pitchI *= Math.max(0, 1 - dt * 0.7);
+        elevIn = clamp(c.elevator * 0.7 + this._pitchI - qr * 9, -1, 1);
+      } else if (this.state.onGround || !this.assist) this._pitchI = 0;
     }
     const elev = clamp(elevIn + c.trim, -1, 1);
     const Cnb = A.Cnb + (assist ? A.assistCnb : 0); // assist: auto-coordination (kills sideslip)
     const rateK = 0.25 * rho * V * S; // qd*S * (x / 2V)
-    const Lroll = qd * S * b * (A.Clb * beta + A.Clda * c.aileron + stallRoll + levelRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
+    this.surf.elev = elev; this.surf.ail = ailIn; this.surf.rud = c.rudder;
+    const Lroll = qd * S * b * (A.Clb * beta + A.Clda * ailIn + stallRoll + levelRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
     const Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * alpha + A.Cmflap * flapFrac) + qTail * S * cbar * A.Cmde * elev + rateK * cbar * cbar * A.Cmq * qr
-      + thrust * (E.thrustPitchArm || 0);
-    let Nyaw = qd * S * b * (Cnb * beta + A.Cnda * c.aileron) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
+      + thrust * (E.thrustPitchArm || 0)
+      + Math.max(0, thrust) * (E.tvArm || 0) * Math.sin(elev * (E.tvMax || 0)); // thrust vectoring
+    let Nyaw = qd * S * b * (Cnb * beta + A.Cnda * ailIn) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
       - (this.assist ? 0 : thrust * (E.pFactor || 0) * (this.state.onGround ? 1 : 0.3));
     // tailwheel aircraft want to swap ends on the ground (ground loop); the
     // assist damps the yaw rate there like an attentive pilot on the pedals
@@ -318,7 +424,8 @@ export class FlightModel {
     // to world
     _Fw.copy(_Fb).applyQuaternion(q);
     _sfAcc.copy(_Fw); // specific force (non-gravity) accumulator
-    _Fw.y -= sp.mass * G;
+    const m = sp.mass + (this.fuel.left + this.fuel.right) * 2.72 - sp.fuel.capacity * 1.36;
+    _Fw.y -= m * G;
 
     // ---------- ground contact ----------
     _omW.copy(this.omega).applyQuaternion(q);
@@ -328,7 +435,7 @@ export class FlightModel {
     let surfaceType = null;
     const torqueW = _tmp2.set(0, 0, 0);
     for (const wh of this.wheels) {
-      if (!this.gearDown && wh.retractable) { wh.contact = false; continue; }
+      if (wh.retractable && this.gearPos < 0.98) { wh.contact = false; wh.compression = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);
       const wx = this.pos.x + _r.x, wy = this.pos.y + _r.y, wz = this.pos.z + _r.z;
       const g = this.world.groundAt(wx, wz, _ground);
@@ -349,7 +456,7 @@ export class FlightModel {
       let Fn = wh.k * pen - wh.c * vn;
       if (Fn < 0) Fn = 0;
       // wheel direction on the ground plane
-      const steer = wh.steer ? -c.rudder * wh.steer * clamp(1.2 - this.state.gs / 40, 0.25, 1) : 0;
+      const steer = wh.steer ? -c.rudder * wh.steer * clamp(1.2 - this.state.gs / 40, wh.steerMin ?? 0.25, 1) : 0;
       _wf.copy(_fwd);
       if (steer) _wf.applyAxisAngle(_up, steer);
       _wf.addScaledVector(n, -_wf.dot(n)).normalize();
@@ -397,7 +504,6 @@ export class FlightModel {
     if (this.pos.y < gc.h + 0.3) { this.crash(gc.type === 'water' ? 'Ins Wasser gestürzt' : 'Bodenberührung'); return; }
 
     // ---------- integrate ----------
-    const m = sp.mass + (this.fuel.left + this.fuel.right) * 2.72 - sp.fuel.capacity * 1.36;
     this.vel.addScaledVector(_Fw, dt / m);
     this.pos.addScaledVector(this.vel, dt);
 
@@ -431,6 +537,10 @@ export class FlightModel {
     _sfAcc.divideScalar(m).applyQuaternion(_qInv);
     this.state.ballRaw = _sfAcc.x / G;
     this.state.gLoad = _sfAcc.y / G;
+    this.state.mach = mach;
+    if (sp.gLimit && !anyContact && (this.state.gLoad > sp.gLimit || this.state.gLoad < -sp.gLimit * 0.5)) {
+      this.crash(`Struktur überlastet (${this.state.gLoad.toFixed(1)} g)`);
+    }
   }
 
   crash(reason) {

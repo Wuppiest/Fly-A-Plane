@@ -3,6 +3,7 @@ import { World } from './world/world.js';
 import { PlayerAircraft } from './aircraft/player.js';
 import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
 import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
+import { RAPTOR } from './aircraft/raptor.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
@@ -15,7 +16,7 @@ export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
   { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
-  { id: 'jet', name: 'Business Jet', available: false, info: 'Strahlflugzeug · bald verfügbar' },
+  { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },
 ];
 
 const QUALITY = {
@@ -133,13 +134,15 @@ export class Game {
         return { x: p.x, z: p.z, headingDeg: (ap.heading - 90 * ap.side + 360) % 360, onGround: true };
       }
       case 'air': {
+        const a = this.player.spec.starts?.air || { speed: 50, throttle: 0.62, agl: 490 };
         ap.toWorld(dir * (-L / 2 - 4500), 0, p);
-        return { x: p.x, z: p.z, y: ap.elev + 490, headingDeg: hdg, onGround: false, speed: 50, throttle: 0.62, pitchDeg: 0 };
+        return { x: p.x, z: p.z, y: ap.elev + a.agl, headingDeg: hdg, onGround: false, speed: a.speed, throttle: a.throttle, pitchDeg: 0, gearUp: !!a.gearUp };
       }
       case 'final': {
-        const d = 2600;
+        const f = this.player.spec.starts?.final || { speed: 36, throttle: 0.3, flapIndex: 1, dist: 2600 };
+        const d = f.dist;
         ap.toWorld(dir * (-L / 2 - d), 0, p);
-        return { x: p.x, z: p.z, y: ap.elev + d * Math.tan(THREE.MathUtils.degToRad(3)) + 18, headingDeg: hdg, onGround: false, speed: 36, throttle: 0.3, flapIndex: 1, pitchDeg: -3 };
+        return { x: p.x, z: p.z, y: ap.elev + d * Math.tan(THREE.MathUtils.degToRad(3)) + 18, headingDeg: hdg, onGround: false, speed: f.speed, throttle: f.throttle, flapIndex: f.flapIndex, pitchDeg: -3 };
       }
       default: {
         ap.toWorld(dir * (-L / 2 + 28), 0, p);
@@ -206,11 +209,11 @@ export class Game {
     const w = this.world.wind;
     const windTxt = w.speed > 0 ? `Wind ${String(Math.round(w.fromDeg)).padStart(3, '0')}° / ${Math.round(w.speed * 1.944)} kt` : 'Wind ruhig';
     this.player.panel.efb.setPage({
-      header: `FREEFLIGHT · ${this.player.spec.id === 'cub' ? 'J-3 CUB' : 'C172'}`,
+      header: `FREEFLIGHT · ${this.player.spec.short || (this.player.spec.id === 'cub' ? 'J-3 CUB' : 'C172')}`,
       progress: initial ? '' : '',
       title: near.dist < 2500 ? `${ap.name} (${ap.id})` : `Nächster Platz: ${ap.name}`,
       body: `${(near.dist / 1852).toFixed(1)} NM · Kurs ${String(Math.round(brg) % 360).padStart(3, '0')}° · Piste ${ap.numberA}/${ap.numberB}\n${windTxt} · Platzhöhe ${Math.round(ap.elev * 3.281)} ft`,
-      footer: this.player.spec.flaps.none ? 'B Bremse (vorsichtig!) · P Parkbremse · Q/E am Boden lenken' : 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm',
+      footer: this.player.spec.efbFooter || (this.player.spec.flaps.none ? 'B Bremse (vorsichtig!) · P Parkbremse · Q/E am Boden lenken' : 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm'),
       accent: '#3a8ee6',
     });
   }
@@ -321,7 +324,12 @@ export class Game {
         }
         case 'KeyG':
           if (!this.player.spec.gear.retractable) efb.showFlash('Festes Fahrwerk – nicht einziehbar', 2.5, '#ffb3a8');
-          else { fm.gearDown = !fm.gearDown; this.audio.click(); }
+          else if (fm.state.onGround && fm.gearDown) efb.showFlash('Fahrwerk gesperrt: Flugzeug steht am Boden', 2.5, '#ffb3a8');
+          else {
+            fm.gearDown = !fm.gearDown;
+            this.audio.click();
+            efb.showFlash(fm.gearDown ? 'Fahrwerk wird ausgefahren' : 'Fahrwerk wird eingefahren', 2);
+          }
           break;
         case 'KeyP':
           fm.controls.parkingBrake = !fm.controls.parkingBrake;

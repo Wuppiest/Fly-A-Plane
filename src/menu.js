@@ -10,9 +10,9 @@ const CONTROLS = [
   ['W / S', 'Nase runter / hoch'],
   ['A / D', 'Rollen links / rechts'],
   ['Q / E', 'Seitenruder links / rechts'],
-  ['Leertaste / Shift', 'Mehr / weniger Schub'],
+  ['Leertaste / Shift', 'Mehr / weniger Schub (Jet: über 85 % Nachbrenner)'],
   ['F', 'Klappen: Fliegen → Abheben → Landen'],
-  ['G', 'Fahrwerk einfahren (nur bei Einziehfahrwerk)'],
+  ['G', 'Fahrwerk ein- / ausfahren (F-22)'],
   ['B (halten)', 'Radbremse'],
   ['P', 'Parkbremse'],
   ['Pfeil ↑ / ↓', 'Trimmung Nase runter / hoch'],
@@ -159,6 +159,7 @@ function planeIcon(id) {
     cub: '<path d="M10 28h44M32 28v22M24 50h16M32 14v14" />',
     baron: '<path d="M6 30h52M18 26v8M46 26v8M32 18v32M24 50h16" />',
     jet: '<path d="M32 8v44M12 36l20-10 20 10M24 52h16" />',
+    f22: '<path d="M32 6l5 14 15 16v6l-15-3-2 9 7 5v4H22v-4l7-5-2-9-15 3v-6l15-16z" />',
   };
   return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${shapes[id] || shapes.c172}</svg>`;
 }

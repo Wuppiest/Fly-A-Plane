@@ -5,10 +5,11 @@ import * as THREE from 'three';
 import { canvasTexture } from '../util/geo.js';
 import { clamp } from '../util/noise.js';
 import { HALF, WORLD_SIZE } from '../world/terrain.js';
+import { layoutJet } from './jetCockpit.js';
 
 const PANEL_Z = -0.4;
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
-const MONO = '"Consolas", "DejaVu Sans Mono", "Courier New", monospace';
+export const MONO = '"Consolas", "DejaVu Sans Mono", "Courier New", monospace';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -24,7 +25,7 @@ function tick(ctx, cx, cy, r1, r2, deg, w, color = '#fff') {
 function arc(ctx, cx, cy, r, d0, d1, w, color) {
   ctx.strokeStyle = color; ctx.lineWidth = w; ctx.beginPath(); ctx.arc(cx, cy, r, rad(d0), rad(d1)); ctx.stroke();
 }
-function label(ctx, text, x, y, size, color = '#fff', weight = 'bold', font = FONT) {
+export function label(ctx, text, x, y, size, color = '#fff', weight = 'bold', font = FONT) {
   ctx.fillStyle = color; ctx.font = `${weight} ${size}px ${font}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, x, y);
 }
@@ -55,7 +56,7 @@ function face(ctx, s) {
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(s / 2, s / 2, s / 2, 0, Math.PI * 2); ctx.fill();
 }
 
-class CanvasDisplay {
+export class CanvasDisplay {
   constructor(w, h, meshW, meshH, { round = false, emissive = 0.55 } = {}) {
     this.canvas = makeCanvas(w, h);
     this.ctx = this.canvas.getContext('2d');
@@ -469,7 +470,7 @@ function buildCompass() {
 }
 
 // ---------------------------------------------------------------- GPS
-function buildGps(world, mapImage) {
+export function buildGps(world, mapImage) {
   const W = 512, H = 352;
   const d = new CanvasDisplay(W, H, 0.19, 0.1306, { emissive: 0.8 });
   const rangeM = 9000; // vertical span shown above the aircraft
@@ -588,6 +589,7 @@ export class InstrumentPanel {
     this.list = [];
     this.cp = parts.cockpit;
     if (spec.panel === 'cub') this.layoutCub(spec, world, mapImage);
+    else if (spec.panel === 'jet') layoutJet(this, spec, world, mapImage);
     else this.layoutC172(spec, world, mapImage);
   }
 
