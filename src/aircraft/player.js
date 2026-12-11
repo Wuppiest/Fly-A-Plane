@@ -46,13 +46,16 @@ export class PlayerAircraft {
     const tgtA = axis('KeyD', 'KeyA');
     const tgtR = axis('KeyE', 'KeyQ');
     const move = (cur, tgt, rIn, rOut) => approach(cur, tgt, (tgt === 0 || Math.sign(tgt) !== Math.sign(cur) ? rOut : rIn) * sens, dt);
-    this.input.elevator = move(this.input.elevator, tgtE, 1.6, 3.0);
+    this.input.elevator = move(this.input.elevator, tgtE, 1.0, 3.0);
     this.input.aileron = move(this.input.aileron, tgtA, 2.2, 3.5);
     this.input.rudder = move(this.input.rudder, tgtR, 2.0, 3.0);
     // soften the surfaces at high speed (stick forces grow with airspeed)
     const ias = fm.state.iasKt || 0;
     const soft = 1 - 0.4 * clamp((ias - 70) / 60, 0, 1);
-    c.elevator = this.input.elevator * soft;
+    // progressive curve: short taps give fine corrections, holding the key
+    // still reaches full deflection
+    const e = this.input.elevator;
+    c.elevator = (0.35 * e + 0.65 * e * Math.abs(e)) * soft;
     c.aileron = this.input.aileron * soft;
     c.rudder = this.input.rudder;
     if (input.key('Space')) c.throttle = Math.min(1, c.throttle + 0.5 * dt);

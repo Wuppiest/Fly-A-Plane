@@ -84,8 +84,8 @@ export class FlightModel {
     this.events.length = 0;
     const h = THREE.MathUtils.degToRad(headingDeg);
     const A = this.spec.aero;
-    this.flapIndex = flapIndex;
-    this.flapsDeg = this.spec.flaps.positions[flapIndex];
+    this.flapIndex = clamp(flapIndex, 0, this.spec.flaps.positions.length - 1);
+    this.flapsDeg = this.spec.flaps.positions[this.flapIndex];
     const fpos = this.spec.flaps.positions;
     const flapFrac = this.flapsDeg / fpos[fpos.length - 1];
     // pitchDeg = flight-path angle; in the air the nose is raised by the trim angle of attack
@@ -109,6 +109,7 @@ export class FlightModel {
     this.vel.z = -Math.cos(h) * Math.cos(gamma) * speed;
     this.vel.y = Math.sin(gamma) * speed;
     this.controls.elevator = 0; this.controls.aileron = 0; this.controls.rudder = 0;
+    this._bankHold = null;
     this.controls.throttle = throttle;
     this.controls.trim = trim;
     this.controls.brake = 0;
@@ -233,14 +234,26 @@ export class FlightModel {
       _up.set(0, 1, 0).applyQuaternion(q);
       const bank = Math.atan2(-_right.y, _up.y);
       const cb = Math.cos(bank);
-      // turn assist: add exactly the back pressure a banked turn needs (n = 1/cos bank)
+      // turn assist: add the back pressure a level banked turn needs:
+      // extra lift (n = 1/cos bank) plus the turn's own pitch rate, which
+      // the pitch damping would otherwise fight
       if (Math.abs(bank) < 1.05 && qd > 50 && Math.abs(c.elevator) < 0.6) {
+        const cbc = Math.max(cb, 0.5);
         const clTrim = (sp.mass * G) / (qd * S);
-        const dAlpha = (1 / Math.max(cb, 0.5) - 1) * clTrim / A.CLa;
-        elevIn += clamp((-A.Cma * dAlpha) / A.Cmde * (qd / qTail), 0, 0.35);
+        const dAlpha = (1 / cbc - 1) * clTrim / A.CLa;
+        const qTurn = (G / Math.max(V, 20)) * (1 / cbc - cbc); // body pitch rate in a level turn
+        const dCm = -A.Cma * dAlpha - A.Cmq * qTurn * cbar / (2 * V);
+        elevIn += clamp(dCm / A.Cmde * (qd / qTail), 0, 0.4);
       }
-      // gentle wing leveller when the ailerons are neutral
-      if (Math.abs(c.aileron) < 0.05) levelRoll = -A.assistLevel * Math.sin(bank) * (Math.abs(bank) < 1.4 ? 1 : 0);
+      // bank hold: once the ailerons are released and the roll has stopped,
+      // keep that bank (shallow banks snap to wings level). Nothing pulls
+      // the aircraft back out of a turn the pilot has set up.
+      if (Math.abs(c.aileron) > 0.05 || Math.abs(bank) > 65 * RAD) this._bankHold = null;
+      else if (this._bankHold === null && Math.abs(p) < 4 * RAD) this._bankHold = Math.abs(bank) < 4 * RAD ? 0 : bank;
+      if (this._bankHold !== null) levelRoll = clamp(-A.assistBankHold * (bank - this._bankHold), -0.01, 0.01);
+      // stall protection: the elevator cannot pull the wing past ~3 deg below the stall
+      const aLimit = aStall - 3 * RAD;
+      if (c.elevator > 0 && alpha > aLimit) elevIn -= Math.min(c.elevator, (alpha - aLimit) * 3 * -A.Cma / A.Cmde);
     }
     const elev = clamp(elevIn + c.trim, -1, 1);
     const Cnb = A.Cnb + (assist ? A.assistCnb : 0); // assist: auto-coordination (kills sideslip)
