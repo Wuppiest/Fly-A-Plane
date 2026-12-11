@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { World } from './world/world.js';
 import { PlayerAircraft } from './aircraft/player.js';
 import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
+import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
@@ -12,7 +13,7 @@ import { smoothstep } from './util/noise.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
-  { id: 'cub', name: 'Piper J-3 Cub', available: false, info: 'Spornrad-Klassiker · bald verfügbar' },
+  { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
   { id: 'jet', name: 'Business Jet', available: false, info: 'Strahlflugzeug · bald verfügbar' },
 ];
@@ -62,7 +63,8 @@ export class Game {
     await tick();
     const mat = lambert('#ffffff', { vertexColors: true });
     const parked = (rand) => {
-      const g = buildParkedCessna(Math.floor(rand() * 4));
+      const r = rand();
+      const g = r < 0.3 ? buildParkedCub(Math.floor(rand() * 4)) : buildParkedCessna(Math.floor(rand() * 4));
       const m = bakeGroup(g, mat);
       m.castShadow = true;
       m.receiveShadow = true;
@@ -72,8 +74,8 @@ export class Game {
     progress(0.7, 'Karten & Instrumente …');
     await tick();
     this.mapImage = this.world.createMapImage(1024);
-    this.player = new PlayerAircraft(this.scene, this.world, CESSNA_172, this.mapImage);
-    this.player.head.add(this.camera);
+    this.player = null;
+    this.setAircraft('c172');
     this.player.model.visible = false;
     this.explosion = new Explosion(this.scene, this.world);
     this.crashCam = null;
@@ -146,7 +148,23 @@ export class Game {
     }
   }
 
+  /** build the player's aircraft (only when it changes) */
+  setAircraft(id) {
+    const a = AIRCRAFT.find((x) => x.id === id && x.available) || AIRCRAFT[0];
+    if (this.player && this.player.spec === a.spec) return;
+    if (this.player) {
+      if (this.camera.parent) this.camera.parent.remove(this.camera);
+      this.player.dispose(this.scene);
+    }
+    this.player = new PlayerAircraft(this.scene, this.world, a.spec, this.mapImage);
+    this.player.head.add(this.camera);
+    this.camera.position.set(0, 0, 0);
+    this.camera.quaternion.identity();
+    this.player.fm.assist = settings.assist !== false;
+  }
+
   startFlight(cfg) {
+    this.setAircraft(cfg.aircraft || 'c172');
     this.flightCfg = cfg;
     this.audio.init();
     this.world.setEnvironment({ time: cfg.time, clouds: cfg.clouds, wind: cfg.wind });
@@ -188,11 +206,11 @@ export class Game {
     const w = this.world.wind;
     const windTxt = w.speed > 0 ? `Wind ${String(Math.round(w.fromDeg)).padStart(3, '0')}° / ${Math.round(w.speed * 1.944)} kt` : 'Wind ruhig';
     this.player.panel.efb.setPage({
-      header: 'FREEFLIGHT · C172',
+      header: `FREEFLIGHT · ${this.player.spec.id === 'cub' ? 'J-3 CUB' : 'C172'}`,
       progress: initial ? '' : '',
       title: near.dist < 2500 ? `${ap.name} (${ap.id})` : `Nächster Platz: ${ap.name}`,
       body: `${(near.dist / 1852).toFixed(1)} NM · Kurs ${String(Math.round(brg) % 360).padStart(3, '0')}° · Piste ${ap.numberA}/${ap.numberB}\n${windTxt} · Platzhöhe ${Math.round(ap.elev * 3.281)} ft`,
-      footer: 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm',
+      footer: this.player.spec.flaps.none ? 'B Bremse (vorsichtig!) · P Parkbremse · Q/E am Boden lenken' : 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm',
       accent: '#3a8ee6',
     });
   }
@@ -295,6 +313,7 @@ export class Game {
     for (const code of this.input.takePresses()) {
       switch (code) {
         case 'KeyF': {
+          if (this.player.spec.flaps.none) { efb.showFlash('Keine Klappen an diesem Flugzeug', 2.5, '#ffb3a8'); break; }
           const i = fm.cycleFlaps(1);
           this.audio.click();
           efb.showFlash(`Klappen: ${this.player.spec.flaps.labels[i]}`, 2);

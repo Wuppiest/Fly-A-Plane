@@ -63,6 +63,8 @@ export class FlightModel {
     this.wheels = spec.gear.wheels.map((w) => ({
       ...w, p: new THREE.Vector3(...w.pos), compression: 0, contact: false, wasContact: false, spin: 0,
     }));
+    // height of the CG above the ground when level on the wheels (for AGL)
+    this.restHeight = spec.gear.restHeight ?? (-Math.min(...spec.gear.wheels.map((w) => w.pos[1])) - 0.07);
     this.points = spec.crashPoints.map((c) => ({ ...c, p: new THREE.Vector3(...c.pos) }));
     this.crashed = false;
     this.crashReason = '';
@@ -87,7 +89,7 @@ export class FlightModel {
     this.flapIndex = clamp(flapIndex, 0, this.spec.flaps.positions.length - 1);
     this.flapsDeg = this.spec.flaps.positions[this.flapIndex];
     const fpos = this.spec.flaps.positions;
-    const flapFrac = this.flapsDeg / fpos[fpos.length - 1];
+    const flapFrac = fpos[fpos.length - 1] > 0 ? this.flapsDeg / fpos[fpos.length - 1] : 0;
     // pitchDeg = flight-path angle; in the air the nose is raised by the trim angle of attack
     const gamma = THREE.MathUtils.degToRad(pitchDeg);
     let alpha = 0, trim = 0;
@@ -97,11 +99,19 @@ export class FlightModel {
       alpha = clamp((clReq - A.CL0 - A.CLflap * flapFrac) / A.CLa, -0.05, 0.2);
       trim = clamp(-(A.Cm0 + A.Cma * alpha + A.Cmflap * flapFrac) / A.Cmde, -0.5, 0.5);
     }
-    this.quat.setFromEuler(new THREE.Euler(onGround ? gamma : gamma + alpha, -h, 0, 'YXZ'));
+    const groundPitch = THREE.MathUtils.degToRad(this.spec.gear.groundPitchDeg || 0);
+    this.quat.setFromEuler(new THREE.Euler(onGround ? groundPitch : gamma + alpha, -h, 0, 'YXZ'));
     this.omega.set(0, 0, 0);
     if (onGround) {
       const g = this.world.groundAt(x, z, _ground);
-      this.pos.set(x, g.h + this.spec.gear.restHeight, z);
+      let rest = this.restHeight;
+      if (this.spec.gear.groundPitchDeg) {
+        // sit on all wheels at the ground attitude, springs slightly loaded
+        let lowest = 0;
+        for (const w of this.wheels) lowest = Math.min(lowest, _r.copy(w.p).applyQuaternion(this.quat).y);
+        rest = -lowest - 0.05;
+      }
+      this.pos.set(x, g.h + rest, z);
     } else {
       this.pos.set(x, y, z);
     }
@@ -113,7 +123,7 @@ export class FlightModel {
     this._gammaHold = null;
     this._pitchI = 0;
     this.controls.throttle = throttle;
-    this.controls.trim = trim;
+    this.controls.trim = onGround ? (this.spec.takeoffTrim || 0) : trim;
     this.controls.brake = 0;
     this.controls.parkingBrake = false;
     this.rpm = throttle > 0 || !onGround ? this.spec.engine.idleRpm + throttle * 1500 : this.spec.engine.idleRpm;
@@ -150,7 +160,8 @@ export class FlightModel {
     const fs = sp.flaps.speedDegPerSec * dt;
     this.flapsMoving = Math.abs(this.flapsDeg - flapTarget) > 0.01;
     this.flapsDeg += clamp(flapTarget - this.flapsDeg, -fs, fs);
-    const flapFrac = this.flapsDeg / sp.flaps.positions[sp.flaps.positions.length - 1];
+    const flapMax = sp.flaps.positions[sp.flaps.positions.length - 1];
+    const flapFrac = flapMax > 0 ? this.flapsDeg / flapMax : 0;
 
     const rho = airDensity(this.pos.y);
     const sigma = rho / 1.225;
@@ -178,7 +189,7 @@ export class FlightModel {
     let thrust = Math.min(power * E.staticThrustPerWatt, (power * E.propEfficiency) / Math.max(V, 1));
     thrust -= (1 - thr) * V * E.windmillDrag;
     if (this.engineRunning) {
-      const gph = 1.8 + 9.5 * thr * sigma;
+      const gph = (E.gphIdle ?? 1.8) + (E.gphRange ?? 9.5) * thr * sigma;
       const burn = (gph / 3600) * dt;
       this.fuel.left = Math.max(0, this.fuel.left - burn / 2);
       this.fuel.right = Math.max(0, this.fuel.right - burn / 2);
@@ -274,15 +285,18 @@ export class FlightModel {
         // (with climb power it only gives way down to level flight)
         const floor = c.throttle > 0.7 ? Math.min(this._gammaHold, 0) : -20 * RAD;
         const tgt = Math.max(floor, this._gammaHold - Math.max(0, vMin - V) * 0.06);
-        const qCmd = clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
+        let qCmd = clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
+        // close to the stall: lower the nose briskly, whatever the hold says
+        if (alpha > aLimit) qCmd = Math.min(qCmd, -(alpha - aLimit) * 3);
         const qErr = qCmd - qBody;
         const gain = clamp(980 / Math.max(qTail, 1), 0.4, 2.5); // elevator power grows with q
         if (!(alpha > aLimit && qErr > 0)) this._pitchI = clamp(this._pitchI + qErr * A.assistPitchI * gain * dt, -0.7, 0.7);
         elevIn += qErr * A.assistPitchP * gain;
       }
       elevIn += this._pitchI;
-      // stall protection: the elevator cannot pull the wing past ~3 deg below the stall
-      if (elevIn > 0 && alpha > aLimit) elevIn -= Math.min(elevIn, (alpha - aLimit) * 3 * -A.Cma / A.Cmde);
+      // stall protection: the elevator cannot hold the wing past ~3 deg below
+      // the stall; beyond that it pushes the nose down by itself
+      if (alpha > aLimit) elevIn = Math.min(elevIn, 0.15) - (alpha - aLimit) * 3 * -A.Cma / A.Cmde;
     } else {
       this._gammaHold = null;
       if (this.state.onGround || !this.assist) this._pitchI = 0;
@@ -293,8 +307,11 @@ export class FlightModel {
     const Lroll = qd * S * b * (A.Clb * beta + A.Clda * c.aileron + stallRoll + levelRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
     const Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * alpha + A.Cmflap * flapFrac) + qTail * S * cbar * A.Cmde * elev + rateK * cbar * cbar * A.Cmq * qr
       + thrust * (E.thrustPitchArm || 0);
-    const Nyaw = qd * S * b * (Cnb * beta + A.Cnda * c.aileron) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
+    let Nyaw = qd * S * b * (Cnb * beta + A.Cnda * c.aileron) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
       - (this.assist ? 0 : thrust * (E.pFactor || 0) * (this.state.onGround ? 1 : 0.3));
+    // tailwheel aircraft want to swap ends on the ground (ground loop); the
+    // assist damps the yaw rate there like an attentive pilot on the pedals
+    if (this.assist && this.state.onGround && sp.gear.tailwheel && Math.abs(c.rudder) < 0.05) Nyaw -= r * sp.mass * 9;
     // body torque in our axes: x pitch-up, y yaw-left, z roll-left
     _Tw.set(Mpitch, -Nyaw, -Lroll);
 
@@ -446,7 +463,7 @@ export class FlightModel {
     s.track = s.gs > 3 ? trk : hdg;
     s.altFt = this.pos.y * M_TO_FT;
     const g = this.world.groundAt(this.pos.x, this.pos.z, _ground);
-    s.aglM = this.pos.y - this.spec.gear.restHeight - g.h + 0.07;
+    s.aglM = this.pos.y - this.restHeight - g.h + 0.07;
     s.aglFt = s.aglM * M_TO_FT;
     s.vsFpm = this.vel.y * 196.85;
     s.vsLag += (s.vsFpm - s.vsLag) * Math.min(1, dt / 1.2);

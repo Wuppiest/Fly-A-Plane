@@ -28,6 +28,9 @@ npm run build   # erzeugt dist/game.js
   Höhenmesser, Wendezeiger mit Kugel, Kurskreisel, Variometer, Drehzahlmesser, Tank-/Öl-Anzeigen,
   Warnlampen, Klappenanzeige, Magnetkompass, GPS-Moving-Map, Funkgeräte; Steuerhorn, Gashebel,
   Pedale, Trimmrad und Klappen bewegen sich sichtbar
+- **Piper J-3 Cub**: Spornrad-Klassiker mit 65 PS, offenem Rohrrahmen-Cockpit, Dachfenster,
+  Steuerknüppel, Drahtschwimmer als Tankanzeige und Hand-GPS; keine Klappen, steht auf dem
+  Spornrad mit der Nase hoch und hebt schon bei etwa 40 kt ab
 - **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
   Booten und 5 Flughäfen (Asphalt- und Graspisten)
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
@@ -42,8 +45,8 @@ npm run build   # erzeugt dist/game.js
 | A / D | Rollen links / rechts |
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub |
-| F | Klappen: Fliegen → Abheben → Landen |
-| G | Fahrwerk (bei der Cessna fest) |
+| F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
+| G | Fahrwerk (bei Cessna und Cub fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |
@@ -65,5 +68,5 @@ npm run build   # erzeugt dist/game.js
   in festen Millimeter-Ebenen, und der Renderer nutzt einen logarithmischen Tiefenpuffer.
 - Die Bodenhöhe für die Physik wird exakt aus den gerenderten Dreiecken berechnet, die Räder
   stehen also immer sichtbar auf dem Boden.
-- Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js`)
+- Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js` oder `src/aircraft/cub.js`)
   ergänzen; das Fahrwerk unterstützt bereits Einziehfahrwerke (Taste G).

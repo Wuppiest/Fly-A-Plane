@@ -12,7 +12,7 @@ const CONTROLS = [
   ['Q / E', 'Seitenruder links / rechts'],
   ['Leertaste / Shift', 'Mehr / weniger Schub'],
   ['F', 'Klappen: Fliegen → Abheben → Landen'],
-  ['G', 'Fahrwerk (nicht bei der Cessna)'],
+  ['G', 'Fahrwerk einfahren (nur bei Einziehfahrwerk)'],
   ['B (halten)', 'Radbremse'],
   ['P', 'Parkbremse'],
   ['Pfeil ↑ / ↓', 'Trimmung Nase runter / hoch'],

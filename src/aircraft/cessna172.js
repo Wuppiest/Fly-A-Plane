@@ -1,13 +1,17 @@
 // Cessna 172 Skyhawk: flight data + low-poly model (exterior & cockpit).
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
-import { paint, paintByNormal, beamMatrix } from '../util/geo.js';
+import { paint, paintByNormal } from '../util/geo.js';
+import { mat, vcMat, add, box, beam, frustum, sideExtrude } from './modelkit.js';
+import { flapRowY } from './instruments.js';
 
 const D = Math.PI / 180;
 
 export const CESSNA_172 = {
   id: 'c172',
   name: 'Cessna 172 Skyhawk',
+  build: (o) => buildCessnaModel(o),
+  panel: 'c172',
   mass: 1050,
   inertia: [1825, 2667, 1285], // pitch, yaw, roll
   eye: [-0.27, 0.62, 0.32],
@@ -52,59 +56,6 @@ const COLORS = {
   panel: '#3a3d43', glare: '#24262a', seat: '#56707e', carpet: '#4d4946', metal: '#a9aeb4',
   tire: '#222222', prop: '#2b2b2b', chrome: '#c9cdd2', black: '#151515', red: '#c0392b',
 };
-
-const matCache = new Map();
-function mat(color) {
-  if (!matCache.has(color)) matCache.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  return matCache.get(color);
-}
-const vcMat = new THREE.MeshLambertMaterial({ color: '#ffffff', vertexColors: true, flatShading: true });
-
-function add(parent, geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-  const m = new THREE.Mesh(geo, typeof color === 'string' ? mat(color) : color);
-  m.position.set(x, y, z);
-  m.rotation.set(rx, ry, rz);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  parent.add(m);
-  return m;
-}
-function box(parent, w, h, d, color, x, y, z, rx = 0, ry = 0, rz = 0) {
-  return add(parent, new THREE.BoxGeometry(w, h, d), color, x, y, z, rx, ry, rz);
-}
-function beam(parent, a, b, w, d, color) {
-  const { matrix, len } = beamMatrix(new THREE.Vector3(...a), new THREE.Vector3(...b));
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, len, d), mat(color));
-  m.applyMatrix4(matrix);
-  m.castShadow = m.receiveShadow = true;
-  parent.add(m);
-  return m;
-}
-/** hexahedron between two axis-aligned rectangles at z0 and z1 */
-function frustum(r0, r1) {
-  // r = {z, x0, x1, y0, y1}
-  const v = [
-    [r0.x0, r0.y0, r0.z], [r0.x1, r0.y0, r0.z], [r0.x1, r0.y1, r0.z], [r0.x0, r0.y1, r0.z],
-    [r1.x0, r1.y0, r1.z], [r1.x1, r1.y0, r1.z], [r1.x1, r1.y1, r1.z], [r1.x0, r1.y1, r1.z],
-  ];
-  // r0 is the rear (larger z), r1 the front: faces wound outward
-  const quads = [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]];
-  const pos = [];
-  for (const [a, b, c, d] of quads) pos.push(...v[a], ...v[b], ...v[c], ...v[a], ...v[c], ...v[d]);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.computeVertexNormals();
-  return g;
-}
-/** shape given in (z, y) pairs, extruded along +x by `depth` starting at x0 */
-function sideExtrude(points, depth, holes = []) {
-  const toShapePts = (pts) => pts.map(([z, y]) => new THREE.Vector2(-z, y));
-  const shape = new THREE.Shape(toShapePts(points));
-  for (const h of holes) shape.holes.push(new THREE.Path(toShapePts(h)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false });
-  g.rotateY(Math.PI / 2); // shape X(-z) -> world z, extrusion -> +x
-  return g;
-}
 
 export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
   const root = new THREE.Group();
@@ -317,6 +268,18 @@ function buildInterior(root, parts) {
   box(cp, 0.02, 0.02, 0.08, COLORS.red, 0, -0.43, -0.18);
   // EFB tablet mount (screen added by the instrument module)
   parts.cockpit = cp;
+
+  // cockpit controls follow the flight controls
+  parts.animate = (fm, c) => {
+    for (const y of parts.yokes) {
+      y.group.position.z = -0.22 + c.elevator * 0.06;
+      y.head.rotation.z = -c.aileron * 0.7;
+    }
+    parts.throttle.position.z = -0.44 + (1 - c.throttle) * 0.06;
+    for (const pd of parts.pedals) pd.group.position.z = pd.z0 - c.rudder * pd.side * 0.04;
+    parts.flapLever.position.y = flapRowY(fm.flapIndex);
+    parts.trimWheel.rotation.x = c.trim * 8;
+  };
 }
 
 /** cheap single-mesh version for parked aircraft */

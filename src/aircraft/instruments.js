@@ -64,6 +64,8 @@ class CanvasDisplay {
     const mat = new THREE.MeshLambertMaterial({ map: this.texture, emissive: '#ffffff', emissiveMap: this.texture, emissiveIntensity: emissive });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.receiveShadow = true;
+    this.meshW = meshW;
+    this.meshH = meshH;
     this.static = null;
   }
   bakeStatic(fn) {
@@ -80,21 +82,29 @@ class CanvasDisplay {
 // ---------------------------------------------------------------- gauges
 const S = 256, C = S / 2;
 
-function asiAngle(kt) {
-  kt = clamp(kt, 0, 205);
-  return kt < 40 ? 10 + kt * 0.75 : 40 + (kt - 40) * 1.875;
+function makeAsiAngle(scale) {
+  // compressed below `from`, linear from there up to `max`
+  const { max = 205, arcFrom = 40 } = scale || {};
+  const k0 = 10 + arcFrom * 0.75;
+  const slope = (350 - k0) / (max - arcFrom);
+  return (kt) => {
+    kt = clamp(kt, 0, max);
+    return kt < arcFrom ? 10 + kt * 0.75 : k0 + (kt - arcFrom) * slope;
+  };
 }
 
-function buildAsi(vs) {
+function buildAsi(vs, scale) {
   const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  const asiAngle = makeAsiAngle(scale);
+  const { max = 200, arcFrom = 40, labelStep = 20, labelFrom = 40 } = scale || {};
   d.bakeStatic((ctx) => {
     face(ctx, S);
-    arc(ctx, C, C, 104, asiAngle(vs.vs0 - 7), asiAngle(vs.vfe), 9, '#f5f5f5');
+    if (vs.vfe > 0) arc(ctx, C, C, 104, asiAngle(vs.vs0 - 7), asiAngle(vs.vfe), 9, '#f5f5f5');
     arc(ctx, C, C, 113, asiAngle(vs.vs1 - 4), asiAngle(vs.vno), 9, '#2fb24c');
     arc(ctx, C, C, 113, asiAngle(vs.vno), asiAngle(vs.vne), 9, '#f2c230');
     tick(ctx, C, C, 96, 120, asiAngle(vs.vne), 5, '#e0322b');
-    for (let k = 40; k <= 200; k += 5) tick(ctx, C, C, k % 10 ? 108 : 100, 120, asiAngle(k), k % 10 ? 2 : 3);
-    for (let k = 40; k <= 200; k += 20) {
+    for (let k = arcFrom; k <= max; k += 5) tick(ctx, C, C, k % 10 ? 108 : 100, 120, asiAngle(k), k % 10 ? 2 : 3);
+    for (let k = labelFrom; k <= max; k += labelStep) {
       const [x, y] = polar(C, C, 78, asiAngle(k));
       label(ctx, String(k), x, y, 21);
     }
@@ -276,12 +286,12 @@ function buildTurnCoordinator() {
 }
 
 function rpmAngle(rpm) { return -125 + clamp(rpm / 3500, 0, 1) * 250; }
-function buildTach() {
+function buildTach(cfg = { green: [2100, 2700], red: 2700 }) {
   const d = new CanvasDisplay(S, S, 0.076, 0.076, { round: true });
   d.bakeStatic((ctx) => {
     face(ctx, S);
-    arc(ctx, C, C, 112, rpmAngle(2100), rpmAngle(2700), 10, '#2fb24c');
-    tick(ctx, C, C, 98, 122, rpmAngle(2700), 5, '#e0322b');
+    arc(ctx, C, C, 112, rpmAngle(cfg.green[0]), rpmAngle(cfg.green[1]), 10, '#2fb24c');
+    tick(ctx, C, C, 98, 122, rpmAngle(cfg.red), 5, '#e0322b');
     for (let r = 0; r <= 3500; r += 100) tick(ctx, C, C, r % 500 ? 110 : 98, 122, rpmAngle(r), r % 500 ? 2 : 3.5);
     for (let r = 0; r <= 35; r += 5) { const [x, y] = polar(C, C, 76, rpmAngle(r * 100)); label(ctx, String(r), x, y, 23); }
     label(ctx, 'RPM', C, C - 34, 15, '#ddd');
@@ -298,15 +308,16 @@ function buildTach() {
   return d;
 }
 
-function buildEngineCluster() {
-  const W = 256, H = 228;
-  const d = new CanvasDisplay(W, H, 0.09, 0.08);
-  const rows = [
+function buildEngineCluster(withFuel = true) {
+  const all = [
     { key: 'fuelL', label: 'FUEL L', min: 0, max: 26.5, green: [5, 26.5], unit: 'GAL' },
     { key: 'fuelR', label: 'FUEL R', min: 0, max: 26.5, green: [5, 26.5], unit: 'GAL' },
     { key: 'oilT', label: 'OIL °F', min: 75, max: 250, green: [100, 245], unit: '' },
     { key: 'oilP', label: 'OIL PSI', min: 0, max: 115, green: [50, 90], unit: '' },
   ];
+  const rows = withFuel ? all : all.slice(2);
+  const W = 256, H = 20 + rows.length * 52;
+  const d = new CanvasDisplay(W, H, 0.09, 0.09 * H / W);
   const x0 = 96, x1 = 236;
   d.bakeStatic((ctx) => {
     ctx.fillStyle = '#121314'; ctx.fillRect(0, 0, W, H);
@@ -329,7 +340,7 @@ function buildEngineCluster() {
     const running = fm.engineRunning;
     const vals = {
       fuelL: fm.fuel.left, fuelR: fm.fuel.right,
-      oilT: running ? 120 + (fm.rpm / 2700) * 75 : 95,
+      oilT: running ? 120 + (fm.rpm / fm.spec.engine.maxRpm) * 80 : 95,
       oilP: running ? 30 + Math.min(1, fm.rpm / 1800) * 45 : 0,
     };
     rows.forEach((r, i) => {
@@ -343,13 +354,13 @@ function buildEngineCluster() {
   return d;
 }
 
-function buildAnnunciator() {
+function buildAnnunciator(spec) {
   const W = 512, H = 72;
   const d = new CanvasDisplay(W, H, 0.17, 0.024, { emissive: 0.9 });
   const cells = [
     { t: 'PARK BRK', col: '#ffb020', on: (st, fm) => fm.controls.parkingBrake },
     { t: 'OIL PRESS', col: '#ff3b30', on: (st, fm) => !fm.engineRunning },
-    { t: 'LOW FUEL', col: '#ffb020', on: (st, fm) => fm.fuel.left + fm.fuel.right < 8 },
+    { t: 'LOW FUEL', col: '#ffb020', on: (st, fm) => fm.fuel.left + fm.fuel.right < spec.fuel.capacity * 0.15 },
     { t: 'STALL', col: '#ff3b30', on: (st) => st.stall },
   ];
   let last = '';
@@ -575,41 +586,82 @@ export class InstrumentPanel {
   constructor(spec, parts, world, mapImage) {
     this.spec = spec;
     this.list = [];
-    const cp = parts.cockpit;
-    const z = PANEL_Z + 0.002;
-    const placeRound = (disp, x, y, r) => {
-      disp.mesh.position.set(x, y, z);
-      cp.add(disp.mesh);
-      const bezel = new THREE.Mesh(new THREE.TorusGeometry(r + 0.001, 0.0055, 6, 28), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
-      bezel.position.set(x, y, PANEL_Z + 0.005);
-      cp.add(bezel);
-      this.list.push(disp);
-      return disp;
-    };
-    const placeRect = (disp, x, y, w, h, frame = true) => {
-      disp.mesh.position.set(x, y, PANEL_Z + 0.01);
-      cp.add(disp.mesh);
-      if (frame) {
-        const f = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, 0.016), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
-        f.position.set(x, y, PANEL_Z); // spans -0.408..-0.392, screen sits at -0.390
-        cp.add(f);
-      }
-      this.list.push(disp);
-      return disp;
-    };
+    this.cp = parts.cockpit;
+    if (spec.panel === 'cub') this.layoutCub(spec, world, mapImage);
+    else this.layoutC172(spec, world, mapImage);
+  }
+
+  /** round gauge, scaled to radius r, with a bezel ring; faces +z at panel z pz */
+  placeRound(disp, x, y, r, pz = PANEL_Z) {
+    disp.mesh.scale.setScalar((2 * r) / disp.meshW);
+    disp.mesh.position.set(x, y, pz + 0.002);
+    this.cp.add(disp.mesh);
+    const bezel = new THREE.Mesh(new THREE.TorusGeometry(r + 0.001, 0.0055, 6, 28), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
+    bezel.position.set(x, y, pz + 0.005);
+    this.cp.add(bezel);
+    this.list.push(disp);
+    return disp;
+  }
+
+  /** rectangular screen in a frame (frame spans pz-0.008..pz+0.008, screen at pz+0.01) */
+  placeRect(disp, x, y, w, h, pz = PANEL_Z, frame = true) {
+    disp.mesh.scale.set(w / disp.meshW, h / disp.meshH, 1);
+    disp.mesh.position.set(x, y, pz + 0.01);
+    this.cp.add(disp.mesh);
+    if (frame) {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(w + 0.012, h + 0.012, 0.016), new THREE.MeshLambertMaterial({ color: '#1a1b1d' }));
+      f.position.set(x, y, pz);
+      this.cp.add(f);
+    }
+    this.list.push(disp);
+    return disp;
+  }
+
+  /** magnetic compass in a housing whose front face is at zFront */
+  placeCompass(x, y, zFront) {
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.06), new THREE.MeshLambertMaterial({ color: '#1c1c1c' }));
+    housing.position.set(x, y, zFront - 0.03);
+    this.cp.add(housing);
+    const compass = buildCompass();
+    compass.mesh.position.set(x, y, zFront + 0.0015);
+    this.cp.add(compass.mesh);
+    this.list.push(compass);
+  }
+
+  /** EFB tablet on a mount arm */
+  placeEfb(pos, rot, scale = 1) {
+    this.efb = buildEfb();
+    const tab = new THREE.Group();
+    tab.position.set(...pos);
+    tab.rotation.set(rot[0], rot[1], 0, 'YXZ');
+    tab.scale.setScalar(scale);
+    this.cp.add(tab);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.236, 0.168, 0.01), new THREE.MeshLambertMaterial({ color: '#2b2e33' }));
+    body.position.z = -0.0055;
+    tab.add(body);
+    this.efb.mesh.position.z = 0.0005; // 0.5 mm in front of the case
+    tab.add(this.efb.mesh);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#555' }));
+    arm.position.set(0, 0.03, -0.04);
+    tab.add(arm);
+    this.list.push(this.efb);
+  }
+
+  layoutC172(spec, world, mapImage) {
+    const cp = this.cp;
     const vs = spec.vspeeds;
-    placeRound(buildAsi(vs), -0.42, 0.245, 0.043);
-    placeRound(buildAttitude(), -0.3, 0.245, 0.043);
-    placeRound(buildAlt(), -0.18, 0.245, 0.043);
-    placeRound(buildTurnCoordinator(), -0.42, 0.135, 0.043);
-    placeRound(buildHeading(), -0.3, 0.135, 0.043);
-    placeRound(buildVsi(), -0.18, 0.135, 0.043);
-    placeRound(buildTach(), -0.065, 0.245, 0.038);
-    placeRect(buildEngineCluster(), -0.065, 0.135, 0.09, 0.08);
-    placeRect(buildAnnunciator(), -0.3, 0.314, 0.17, 0.024);
-    this.gps = placeRect(buildGps(world, mapImage), 0.125, 0.205, 0.19, 0.1306);
-    placeRect(buildRadioStack(), 0.385, 0.19, 0.17, 0.2125);
-    placeRect(buildFlapScale(spec), FLAP_SCALE.x, FLAP_SCALE.y, FLAP_SCALE.w, FLAP_SCALE.h);
+    this.placeRound(buildAsi(vs, spec.asi), -0.42, 0.245, 0.043);
+    this.placeRound(buildAttitude(), -0.3, 0.245, 0.043);
+    this.placeRound(buildAlt(), -0.18, 0.245, 0.043);
+    this.placeRound(buildTurnCoordinator(), -0.42, 0.135, 0.043);
+    this.placeRound(buildHeading(), -0.3, 0.135, 0.043);
+    this.placeRound(buildVsi(), -0.18, 0.135, 0.043);
+    this.placeRound(buildTach(spec.engine.tach), -0.065, 0.245, 0.038);
+    this.placeRect(buildEngineCluster(true), -0.065, 0.135, 0.09, 0.08);
+    this.placeRect(buildAnnunciator(spec), -0.3, 0.314, 0.17, 0.024);
+    this.gps = this.placeRect(buildGps(world, mapImage), 0.125, 0.205, 0.19, 0.1306);
+    this.placeRect(buildRadioStack(), 0.385, 0.19, 0.17, 0.2125);
+    this.placeRect(buildFlapScale(spec), FLAP_SCALE.x, FLAP_SCALE.y, FLAP_SCALE.w, FLAP_SCALE.h);
     // decorative switch row + ignition
     const sw = new THREE.MeshLambertMaterial({ color: '#d8d8d8' });
     const swRed = new THREE.MeshLambertMaterial({ color: '#c0392b' });
@@ -621,31 +673,49 @@ export class InstrumentPanel {
     const key = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 12).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#888' }));
     key.position.set(-0.5, -0.05, PANEL_Z + 0.006);
     cp.add(key);
-
     // magnetic compass on the glareshield
-    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.05, 0.06), new THREE.MeshLambertMaterial({ color: '#1c1c1c' }));
-    housing.position.set(0.0, 0.405, -0.52);
-    cp.add(housing);
-    const compass = buildCompass();
-    compass.mesh.position.set(0.0, 0.405, -0.4885);
-    cp.add(compass.mesh);
-    this.list.push(compass);
-
+    this.placeCompass(0.0, 0.405, -0.49);
     // EFB tablet suction-mounted in the lower left windshield corner
-    this.efb = buildEfb();
-    const tab = new THREE.Group();
-    tab.position.set(-0.4, 0.462, -0.43);
-    tab.rotation.set(-0.22, 0.32, 0, 'YXZ');
-    cp.add(tab);
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.236, 0.168, 0.01), new THREE.MeshLambertMaterial({ color: '#2b2e33' }));
-    body.position.z = -0.0055;
-    tab.add(body);
-    this.efb.mesh.position.z = 0.0005; // 0.5 mm in front of the case
-    tab.add(this.efb.mesh);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#555' }));
-    arm.position.set(0, 0.03, -0.04);
-    tab.add(arm);
-    this.list.push(this.efb);
+    this.placeEfb([-0.4, 0.462, -0.43], [-0.22, 0.32]);
+  }
+
+  layoutCub(spec, world, mapImage) {
+    const cp = this.cp;
+    const pz = -0.45; // front face of the small Cub panel board
+    const vs = spec.vspeeds;
+    this.placeRound(buildAsi(vs, spec.asi), -0.18, 0.255, 0.035, pz);
+    this.placeRound(buildAlt(), -0.06, 0.255, 0.035, pz);
+    this.placeRound(buildTach(spec.engine.tach), 0.06, 0.255, 0.035, pz);
+    this.placeRect(buildEngineCluster(false), 0.19, 0.255, 0.08, 0.0388, pz);
+    this.placeRect(buildAnnunciator(spec), 0, 0.178, 0.17, 0.024, pz);
+    // magneto switch & primer knob
+    const key = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.012, 12).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#888' }));
+    key.position.set(-0.25, 0.18, pz + 0.006);
+    cp.add(key);
+    const primer = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.02, 10).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: '#d8d8d8' }));
+    primer.position.set(0.25, 0.18, pz + 0.01);
+    cp.add(primer);
+    // compass on top of the panel deck
+    this.placeCompass(0, 0.383, -0.47);
+    // handheld GPS on a mount at the top right of the panel
+    const gpsMount = new THREE.Group();
+    gpsMount.position.set(0.2, 0.42, -0.5);
+    gpsMount.rotation.set(-0.13, -0.29, 0, 'YXZ');
+    cp.add(gpsMount);
+    const gps = buildGps(world, mapImage);
+    gps.mesh.scale.setScalar(0.55);
+    gps.mesh.position.z = 0.0005;
+    gpsMount.add(gps.mesh);
+    const gbody = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.085, 0.024), new THREE.MeshLambertMaterial({ color: '#2a2c30' }));
+    gbody.position.z = -0.0125;
+    gpsMount.add(gbody);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.07, 6), new THREE.MeshLambertMaterial({ color: '#333' }));
+    stalk.position.set(0, -0.06, -0.02);
+    gpsMount.add(stalk);
+    this.list.push(gps);
+    this.gps = gps;
+    // EFB tablet clamped to the upper left windshield frame
+    this.placeEfb([-0.24, 0.63, -0.5], [0.15, 0.36], 0.8);
   }
 
   update(fm, dt) {

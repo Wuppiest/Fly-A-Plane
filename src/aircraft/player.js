@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { FlightModel } from './flightModel.js';
-import { buildCessnaModel } from './cessna172.js';
-import { InstrumentPanel, flapRowY } from './instruments.js';
+import { InstrumentPanel } from './instruments.js';
 import { clamp } from '../util/noise.js';
 
 const PHYS_DT = 1 / 240;
@@ -17,7 +16,7 @@ export class PlayerAircraft {
   constructor(scene, world, spec, mapImage) {
     this.spec = spec;
     this.world = world;
-    const { root, parts } = buildCessnaModel({ interior: true });
+    const { root, parts } = spec.build({ interior: true });
     this.model = root;
     this.parts = parts;
     scene.add(root);
@@ -33,6 +32,16 @@ export class PlayerAircraft {
     this.headOffset = new THREE.Vector3();
     this.propAngle = 0;
     this.input = { elevator: 0, aileron: 0, rudder: 0 };
+  }
+
+  /** remove from the scene and free GPU buffers (when switching aircraft) */
+  dispose(scene) {
+    scene.remove(this.model);
+    this.model.traverse((o) => {
+      if (o.geometry) o.geometry.dispose();
+      const m = o.material;
+      if (m && m.map) m.map.dispose();
+    });
   }
 
   resetView() { this.look.yaw = 0; this.look.pitch = -9 * D; this.wheelZoom = 0; }
@@ -85,19 +94,15 @@ export class PlayerAircraft {
     // control surfaces & cockpit controls
     p.aileronL.rotation.x = c.aileron * 0.35;
     p.aileronR.rotation.x = -c.aileron * 0.35;
-    const fl = (fm.flapsDeg * D) * 1.0;
-    p.flapL.rotation.x = fl;
-    p.flapR.rotation.x = fl;
+    if (p.flapL) {
+      const fl = fm.flapsDeg * D;
+      p.flapL.rotation.x = fl;
+      p.flapR.rotation.x = fl;
+    }
     p.elevator.rotation.x = -clamp(c.elevator + c.trim * 0.4, -1, 1) * 0.4;
     p.rudder.rotation.y = c.rudder * 0.4;
-    for (const y of p.yokes) {
-      y.group.position.z = -0.22 + c.elevator * 0.06;
-      y.head.rotation.z = -c.aileron * 0.7;
-    }
-    p.throttle.position.z = -0.44 + (1 - c.throttle) * 0.06;
-    for (const pd of p.pedals) pd.group.position.z = pd.z0 - c.rudder * pd.side * 0.04;
-    p.flapLever.position.y = flapRowY(fm.flapIndex);
-    p.trimWheel.rotation.x = c.trim * 8;
+    if (p.tailWheel) p.tailWheel.rotation.y = c.rudder * 0.4;
+    if (p.animate) p.animate(fm, c, dt);
     // propeller: real blades at low rpm, translucent disc when spinning fast
     this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);
     p.prop.rotation.z = this.propAngle;
