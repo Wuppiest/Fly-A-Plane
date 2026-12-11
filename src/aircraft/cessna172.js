@@ -17,7 +17,7 @@ export const CESSNA_172 = {
     CD0: 0.031, CDflap: 0.07, k: 0.054, CDgear: 0,
     CYb: -0.45, CYdr: 0.1,
     Clb: -0.09, Clda: 0.042, Clp: -0.47, Clr: 0.1,
-    Cm0: 0.035, Cma: -0.95, Cmde: 0.3, Cmq: -14, Cmflap: 0.025,
+    Cm0: 0.035, Cma: -0.95, Cmde: 0.3, Cmq: -14, Cmflap: -0.115,
     Cnb: 0.1, Cnda: 0.0, Cndr: 0.016, Cnr: -0.12, Cnp: -0.01,
     stallWingDrop: 0.012,
     assistBankHold: 0.06, assistCnb: 0.08,

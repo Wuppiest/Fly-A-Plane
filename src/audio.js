@@ -129,6 +129,12 @@ export class AudioEngine {
   touchdown(intensity) { this.burst({ freq: 2200, q: 2, dur: 0.18 + intensity * 0.2, gain: 0.08 + intensity * 0.25 }); this.burst({ freq: 120, q: 0.7, dur: 0.25, gain: 0.2 + intensity * 0.4, type: 'lowpass' }); }
   scrape() { const n = performance.now(); if (n - this._lastScrape < 250) return; this._lastScrape = n; this.burst({ freq: 1400, q: 0.5, dur: 0.3, gain: 0.15 }); }
   crash() { this.burst({ freq: 90, q: 0.5, dur: 1.6, gain: 0.9, type: 'lowpass' }); this.burst({ freq: 900, q: 0.4, dur: 1.0, gain: 0.5 }); this.burst({ freq: 3000, q: 0.6, dur: 0.6, gain: 0.25 }); }
+  explosion() {
+    // deep boom, a second rolling thunder and crackle
+    this.burst({ freq: 55, q: 0.4, dur: 3.2, gain: 1.0, type: 'lowpass' });
+    this.burst({ freq: 160, q: 0.5, dur: 2.2, gain: 0.7, type: 'lowpass' });
+    this.burst({ freq: 1800, q: 0.3, dur: 1.4, gain: 0.35 });
+  }
   click() { this.burst({ freq: 3000, q: 4, dur: 0.04, gain: 0.12, toCabin: true }); }
   chime() { this.tone(880, 0.35, 0.1); this.tone(1320, 0.5, 0.08, 'sine', 0.12); }
 }

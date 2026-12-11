@@ -141,8 +141,8 @@ export class Menu {
   onPause() { this.returnTo = 'main'; $('#pause').classList.remove('hidden'); }
   onCrash(reason) {
     $('#crash-reason').textContent = reason || 'Das Flugzeug ist abgestürzt.';
-    $('#fade').classList.add('on');
-    setTimeout(() => $('#crash').classList.remove('hidden'), 400);
+    // no full fade: the wreck keeps burning behind the crash card
+    setTimeout(() => $('#crash').classList.remove('hidden'), 200);
   }
   hideOverlays() {
     $('#pause').classList.add('hidden');

@@ -7,6 +7,8 @@ import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
 import { settings, TREE_DENSITY } from './settings.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
+import { Explosion } from './fx/explosion.js';
+import { smoothstep } from './util/noise.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
@@ -73,6 +75,8 @@ export class Game {
     this.player = new PlayerAircraft(this.scene, this.world, CESSNA_172, this.mapImage);
     this.player.head.add(this.camera);
     this.player.model.visible = false;
+    this.explosion = new Explosion(this.scene, this.world);
+    this.crashCam = null;
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
     this.applySettings();
     progress(0.95, 'Shader werden vorbereitet …');
@@ -152,6 +156,7 @@ export class Game {
     const fm = this.player.fm;
     fm.reset(sp);
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
+    this.endCrashCam();
     this.player.model.visible = true;
     this.player.resetView();
     this.player.acc = 0;
@@ -221,8 +226,67 @@ export class Game {
     this.input.releaseLock();
     this.audio.mute(true);
     this.voice.stop();
+    this.endCrashCam();
     this.player.model.visible = false;
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
+  }
+
+  // ---------- crash: explosion + camera pulled out of the cockpit ----------
+  startCrash() {
+    const p = this.player, fm = p.fm, cam = this.camera;
+    p.model.updateMatrixWorld(true);
+    this.explosion.start(fm.pos, fm.vel);
+    // detach the camera from the head but keep its current world transform
+    this.scene.attach(cam);
+    // look from upwind and a bit to the side, so the smoke drifts away from
+    // the camera; pick the side closer to where the aircraft came from
+    const from = this.world.wind.fromDeg * Math.PI / 180;
+    const upwind = new THREE.Vector3(Math.sin(from), 0, -Math.cos(from));
+    const came = fm.vel.clone().setY(0).negate();
+    const a = new THREE.Vector3().copy(upwind).applyAxisAngle(THREE.Object3D.DEFAULT_UP, 0.9);
+    const b = new THREE.Vector3().copy(upwind).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -0.9);
+    const back = came.lengthSq() > 1 && b.dot(came) > a.dot(came) ? b : a;
+    this.crashCam = {
+      t: 0, from: cam.position.clone(), fromQ: cam.quaternion.clone(),
+      target: this.explosion.origin.clone(), back, ang: 0, hidden: false,
+      look: new THREE.Object3D(), end: new THREE.Vector3(), g: {},
+    };
+    const fl = document.getElementById('flash');
+    if (fl) { fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go'); }
+  }
+
+  updateCrash(dt) {
+    const c = this.crashCam;
+    if (!c) return;
+    c.t += dt;
+    this.explosion.update(dt);
+    // the airframe is gone once the fireball has engulfed it
+    if (!c.hidden && c.t > 0.12) { this.player.model.visible = false; c.hidden = true; }
+    const cam = this.camera;
+    const k = smoothstep(0.15, 1.9, c.t);
+    c.ang += dt * 0.035 * k;
+    c.end.copy(c.back).applyAxisAngle(THREE.Object3D.DEFAULT_UP, c.ang).multiplyScalar(32).add(c.target);
+    c.end.y += 12;
+    c.end.y = Math.max(c.end.y, this.world.groundAt(c.end.x, c.end.z, c.g).h + 4);
+    cam.position.copy(c.from).lerp(c.end, k);
+    c.look.position.copy(cam.position);
+    c.look.lookAt(c.target.x, c.target.y + 2.5, c.target.z);
+    // Object3D.lookAt points +Z at the target; a camera looks down -Z
+    c.look.rotateY(Math.PI);
+    cam.quaternion.copy(c.fromQ).slerp(c.look.quaternion, k);
+    // blast shake, strongest at the start
+    const sh = Math.max(0, 1 - c.t / 1.6) ** 2 * 0.5;
+    if (sh > 0) cam.position.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(sh));
+  }
+
+  endCrashCam() {
+    this.crashCam = null;
+    if (this.explosion) this.explosion.clear();
+    if (this.camera.parent !== this.player.head) {
+      this.player.head.add(this.camera);
+    }
+    this.camera.position.set(0, 0, 0);
+    this.camera.quaternion.identity();
   }
 
   handleKeys() {
@@ -273,8 +337,10 @@ export class Game {
         this.audio.scrape();
       } else if (ev.type === 'crash') {
         this.audio.crash();
+        this.audio.explosion();
         this.player.shake = 1.2;
-        this.crashTimer = 1.8;
+        this.crashTimer = 4.2;
+        this.startCrash();
         this.voice.stop();
       }
     }
@@ -310,6 +376,8 @@ export class Game {
         this.world.update(dt);
         this.audio.update(p.fm);
       }
+      // the explosion keeps burning behind the crash screen
+      if (this.crashCam) this.updateCrash(dt);
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom);
       this.world.sky.update(this.camera, p.fm.pos);

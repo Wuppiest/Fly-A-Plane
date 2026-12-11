@@ -46,7 +46,7 @@ export const LESSONS = [
     start: { airport: 'SFI', start: 'final' },
     steps: [
       { title: 'Endanflug', body: 'Du bist im Endanflug auf Sonnenfeld. Halte 65 bis 70 Knoten und ziele auf den Anfang der Piste.', check: (c) => c.t > 7 },
-      { title: 'Klappen: LANDEN', body: 'Drücke F, bis unter der Karte LANDEN leuchtet. Das Flugzeug wird langsamer: Nase etwas runter mit W.', check: (c) => c.fm.flapIndex === 2 },
+      { title: 'Klappen: LANDEN', body: 'Drücke F, bis unter der Karte LANDEN leuchtet. Die Nase senkt sich etwas und das Flugzeug sinkt steiler, das ist gewollt.', check: (c) => c.fm.flapIndex === 2 },
       { title: 'Gleitweg', body: 'Sinkrate mit dem Gas steuern: etwa 500 Fuß pro Minute am Variometer. Mit W und S hältst du die Geschwindigkeit.', check: (c) => c.st.aglFt < 280 },
       { title: 'Gas raus', body: 'Über der Schwelle das Gas ganz raus mit SHIFT.', check: (c) => c.st.aglFt < 40 || c.st.onGround },
       { title: 'Abfangen', body: 'Kurz über der Piste sanft mit S ziehen, bis die Nase leicht oben ist. Lass das Flugzeug aufsetzen.', check: (c) => c.st.onGround && c.fm._groundRoll > 1 },
