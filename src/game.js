@@ -165,6 +165,7 @@ export class Game {
     this.camera.quaternion.identity();
     this.player.fm.assist = settings.assist !== false;
     this.player.setView(this.viewMode || 'cockpit');
+    this.player.fm.maneuver = !!this.maneuverMode;
   }
 
   startFlight(cfg) {
@@ -214,10 +215,12 @@ export class Game {
       progress: initial ? '' : '',
       title: near.dist < 2500 ? `${ap.name} (${ap.id})` : `Nächster Platz: ${ap.name}`,
       body: `${(near.dist / 1852).toFixed(1)} NM · Kurs ${String(Math.round(brg) % 360).padStart(3, '0')}° · Piste ${ap.numberA}/${ap.numberB}\n${windTxt} · Platzhöhe ${Math.round(ap.elev * 3.281)} ft`,
-      footer: this.player.spec.efbFooter || (this.player.spec.flaps.none ? 'B Bremse (vorsichtig!) · P Parkbremse · Q/E am Boden lenken' : 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm'),
+      footer: fm.maneuver ? 'MANÖVERMODUS · M zum Ausschalten' : this.player.spec.efbFooter || (this.player.spec.flaps.none ? 'B Bremse (vorsichtig!) · P Parkbremse · Q/E am Boden lenken' : 'F Klappen · B Bremse · P Parkbremse · ↑↓ Trimm'),
       accent: '#3a8ee6',
     });
   }
+
+  freeflightPageSafe() { if (!this.tutorial) this.freeflightPage(false); }
 
   restart() { if (this.flightCfg) { this.ui.hideOverlays(); this.startFlight(this.flightCfg); } }
 
@@ -338,6 +341,13 @@ export class Game {
           efb.showFlash(fm.controls.parkingBrake ? 'Parkbremse gesetzt' : 'Parkbremse gelöst', 2);
           break;
         case 'KeyV': this.player.resetView(); break;
+        case 'KeyM':
+          // maneuver mode: no flight-computer limits (cobra, kulbit, spins)
+          this.maneuverMode = fm.maneuver = !fm.maneuver;
+          this.audio.click();
+          efb.showFlash(fm.maneuver ? 'Manövermodus AN – Begrenzer aus' : 'Manövermodus AUS', 3, fm.maneuver ? '#ffcf5a' : undefined);
+          this.freeflightPageSafe();
+          break;
         case 'KeyK':
           // cockpit <-> third person
           this.viewMode = this.player.view === 'chase' ? 'cockpit' : 'chase';

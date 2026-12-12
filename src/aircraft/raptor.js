@@ -17,6 +17,9 @@ export const RAPTOR = {
   panel: 'jet',
   mass: 25000, // with half the fuel; ~28.7 t full
   inertia: [230000, 260000, 40000], // pitch, yaw, roll
+  // maneuver mode (M): post-stall with thrust vectoring - cobra, kulbit, J-turn
+  maneuver: { postStall: true, q: 120 * D, p: 240 * D, r: 50 * D, alphaMax: 999, alphaMaxNeg: 999, // no AoA limit: kulbit
+    gMax: 9, authority: 1.5 },
   eye: [0, 1.1, -4.9],
   chaseDist: 24,
   pilot: { suit: '#5c6448', helmet: '#e8e8e4', visor: '#1a1a22', gloves: '#2a2a2a' },

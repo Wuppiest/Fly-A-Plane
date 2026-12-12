@@ -79,7 +79,8 @@ export class PlayerAircraft {
     const tgtA = axis('KeyD', 'KeyA');
     const tgtR = axis('KeyE', 'KeyQ');
     const move = (cur, tgt, rIn, rOut) => approach(cur, tgt, (tgt === 0 || Math.sign(tgt) !== Math.sign(cur) ? rOut : rIn) * sens, dt);
-    this.input.elevator = move(this.input.elevator, tgtE, 1.0, 3.0);
+    // maneuver mode: the stick reaches full deflection quickly (snap figures)
+    this.input.elevator = move(this.input.elevator, tgtE, fm.maneuver ? 3.0 : 1.0, 3.0);
     this.input.aileron = move(this.input.aileron, tgtA, 2.2, 3.5);
     this.input.rudder = move(this.input.rudder, tgtR, 2.0, 3.0);
     // soften the surfaces at high speed (stick forces grow with airspeed)

@@ -15,6 +15,7 @@ export const PIPER_CUB = {
   panel: 'cub',
   mass: 500,
   inertia: [950, 1450, 820], // pitch, yaw, roll
+  maneuver: { q: 50 * D, p: 110 * D, r: 60 * D, alphaMax: 30 * D, alphaMaxNeg: 22 * D, gMax: 5, authority: 1.4 },
   eye: [0, 0.5, 0.14],
   chaseDist: 12,
   pilot: { suit: '#8a5a3a', helmet: '#5a3e26' },

@@ -61,6 +61,7 @@ npm run build   # erzeugt dist/game.js
 | Rechte Maustaste / C, Mausrad | Zoom |
 | Pfeil ← / → | Kopf drehen |
 | K | Kamera wechseln: Cockpit / Außenansicht (Maus/Wischen: um das Flugzeug kreisen, Mausrad/Pinch: Abstand) |
+| M | Manövermodus an/aus: Begrenzer aus, Kunstflug (siehe unten) |
 | V | Blick zentrieren |
 | Esc | Pause |
 | iPad: wischen | Umschauen |
@@ -78,3 +79,19 @@ npm run build   # erzeugt dist/game.js
   stehen also immer sichtbar auf dem Boden.
 - Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js` oder `src/aircraft/raptor.js`)
   ergänzen; das Fahrwerk unterstützt bereits Einziehfahrwerke (Taste G).
+
+## Manövermodus (Taste M)
+
+Schaltet die Begrenzer des Flugcomputers ab: W/S, A/D und Q/E steuern direkt die
+Dreh­geschwindigkeit um Quer-, Längs- und Hochachse – auch über den Strömungsabriss hinaus.
+Wie viel Ruderwirkung zur Verfügung steht, hängt von der Fahrt ab (beim F-22 zusätzlich vom
+Schubvektor). Ein g-Begrenzer bleibt aktiv. Lässt man nach einer Figur los, kommt die Nase
+von selbst zur Flugbahn zurück.
+
+- **F-22:** Cobra (bei 200–280 kt S kurz voll ziehen, dann loslassen), Kulbit (S halten),
+  J-Turn, Flachtrudeln mit Q/E. Über ~300 kt verhindert der g-Begrenzer die Cobra.
+- **Cessna / Cub:** S zieht bis an die Abrissgrenze (sauberer Looping ab ~130 kt bzw.
+  ~110 kt), S + Q/E zusammen lässt das Flugzeug trudeln, loslassen beendet das Trudeln.
+
+Im HUD des F-22 steht „MANÖVER“, auf dem Tablet „MANÖVERMODUS“.
+

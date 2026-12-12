@@ -122,13 +122,14 @@ function buildHud(spec, panel) {
     if (gearTxt) txt(ctx, gearTxt, W - 14, H - 22, 27, HUD_COL, 'right');
     if (fm.flapIndex > 0) txt(ctx, fm.spec.flaps.labels[fm.flapIndex], W - 14, H - 54, 24, HUD_COL, 'right');
     if (fm.controls.parkingBrake) txt(ctx, 'PARK', W - 14, H - 86, 24, HUD_COL, 'right');
-    if (!fm.assist) txt(ctx, 'FBW AUS', 14, H - 54, 24, HUD_COL, 'left');
+    if (fm.maneuver) txt(ctx, 'MANÖVER', 14, H - 54, 24, HUD_COL, 'left');
+    else if (!fm.assist) txt(ctx, 'FBW AUS', 14, H - 54, 24, HUD_COL, 'left');
 
     // ---- warnings
     let warn = '';
     const fuel = fm.fuel.left + fm.fuel.right;
     if (!st.onGround && st.vsFpm < -1000 && st.aglFt < 3000 && st.aglFt / (-st.vsFpm / 60) < 6) warn = 'PULL UP';
-    else if (!st.onGround && F && st.alpha > F.alphaMax - 3 * RAD) warn = 'AOA';
+    else if (!st.onGround && F && !fm.maneuver && st.alpha > F.alphaMax - 3 * RAD) warn = 'AOA';
     else if (F && st.gLoad > F.gMax + 0.2) warn = 'OVER G';
     else if (!st.onGround && fm.gearPos < 0.99 && st.aglFt < 1500 && st.iasKt < 200 && st.vsFpm < -200) warn = 'GEAR';
     else if (!fm.engineRunning) warn = 'ENGINE';

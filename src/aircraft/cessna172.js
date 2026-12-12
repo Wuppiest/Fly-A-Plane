@@ -14,6 +14,7 @@ export const CESSNA_172 = {
   panel: 'c172',
   mass: 1050,
   inertia: [1825, 2667, 1285], // pitch, yaw, roll
+  maneuver: { q: 45 * D, p: 100 * D, r: 50 * D, alphaMax: 30 * D, alphaMaxNeg: 22 * D, gMax: 5.5, authority: 1.4 },
   eye: [-0.27, 0.62, 0.32],
   chaseDist: 13,
   lights: { left: [-5.5, 0.98, 0.3], right: [5.5, 0.98, 0.3], tail: [0, 0.34, 0.44], tailOnRudder: true, beacon: [0, 2.0, 5.2] },
