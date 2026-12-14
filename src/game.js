@@ -4,6 +4,7 @@ import { PlayerAircraft } from './aircraft/player.js';
 import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
 import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
 import { RAPTOR } from './aircraft/raptor.js';
+import { A320 } from './aircraft/a320.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
@@ -18,6 +19,7 @@ export const AIRCRAFT = [
   { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
   { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },
+  { id: 'a320', name: 'Airbus A320neo', spec: A320, available: true, info: 'Verkehrsflugzeug · 2 Triebwerke · Fly-by-Wire' },
 ];
 
 const QUALITY = {
@@ -142,7 +144,15 @@ export class Game {
       }
       case 'final': {
         const f = this.player.spec.starts?.final || { speed: 36, throttle: 0.3, flapIndex: 1, dist: 2600 };
-        const d = f.dist;
+        // start as far out as asked, but no further than the glide path stays clear of hills
+        const tan3 = Math.tan(THREE.MathUtils.degToRad(3));
+        let d = 300;
+        for (let x = 300; x <= f.dist; x += 100) {
+          ap.toWorld(dir * (-L / 2 - x), 0, p);
+          if (ap.elev + x * tan3 + 18 - this.world.groundAt(p.x, p.z, {}).h < 40) break;
+          d = x;
+        }
+        d = Math.max(d, Math.min(f.dist, 1200));
         ap.toWorld(dir * (-L / 2 - d), 0, p);
         return { x: p.x, z: p.z, y: ap.elev + d * Math.tan(THREE.MathUtils.degToRad(3)) + 18, headingDeg: hdg, onGround: false, speed: f.speed, throttle: f.throttle, flapIndex: f.flapIndex, pitchDeg: -3 };
       }

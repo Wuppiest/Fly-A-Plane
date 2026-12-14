@@ -213,7 +213,7 @@ export class FlightModel {
       if (this.engineRunning) {
         this.rpm = E.idleN + (100 - E.idleN) * this.spool;
         thrust = (E.idleThrust + (E.milThrust - E.idleThrust) * this.spool + (E.abThrust - E.milThrust) * this.ab)
-          * Math.pow(sigma, 0.75) * (1 + 0.18 * mach * mach);
+          * Math.pow(sigma, 0.75) * (E.machLapse ? Math.max(0.3, 1 + E.machLapse[0] * mach + E.machLapse[1] * mach * mach) : 1 + 0.18 * mach * mach);
         gph = (E.gphIdle + E.gphMil * this.spool + E.gphAb * this.ab) * sigma;
       } else {
         this.spool = 0; this.ab = 0;
@@ -256,12 +256,17 @@ export class FlightModel {
       const t = clamp((-A.alphaStallNeg - alpha) / (8 * RAD), 0, 1);
       CL = clMin * (1 - t) + (1.05 * Math.sin(2 * alpha)) * t;
     } else CL = clLin;
+    if (sp.groundSpoilers) {
+      const want = this.state.onGround && c.throttle < 0.05 && V > 15 ? 1 : 0;
+      this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt, dt * 2);
+      CL *= 1 - 0.6 * this.spoilers;
+    }
     const stalled = alpha > aStall;
     // ground effect
     const agl = this.state.aglM ?? 100;
     const hb = Math.max(0.05, agl / b);
     const ge = (16 * hb * hb) / (1 + 16 * hb * hb);
-    const CD = A.CD0 + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
+    const CD = A.CD0 + (this.spoilers || 0) * 0.08 + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
       + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0);
     const CY = A.CYb * beta + A.CYdr * c.rudder * (qTail / Math.max(qd, 1)) * 0.6;
 
@@ -312,14 +317,23 @@ export class FlightModel {
       // the aircraft back out of a turn the pilot has set up.
       // (fly-by-wire also holds inverted flight; near 180 deg it snaps to exactly inverted)
       const inverted = F && Math.abs(bank) > 115 * RAD;
-      if (Math.abs(c.aileron) > 0.05 || (Math.abs(bank) > 65 * RAD && !inverted)) this._bankHold = null;
+      const holdMax = F && F.bankHoldMax; // airliner: released beyond this the bank returns to it
+      if (Math.abs(c.aileron) > 0.05 || (Math.abs(bank) > 65 * RAD && !inverted && !holdMax)) this._bankHold = null;
       else if (this._bankHold === null && Math.abs(p) < 4 * RAD) {
         this._bankHold = Math.abs(bank) < 4 * RAD ? 0 : inverted && Math.abs(bank) > 160 * RAD ? Math.PI * Math.sign(bank) : bank;
+        if (holdMax && Math.abs(this._bankHold) > holdMax) this._bankHold = holdMax * Math.sign(bank);
       }
       if (F) {
         // roll-rate command with feed-forward: the same roll rate at any speed
         let pCmd = 0;
-        if (Math.abs(c.aileron) > 0.05) pCmd = c.aileron * F.pMax;
+        if (Math.abs(c.aileron) > 0.05) {
+          pCmd = c.aileron * F.pMax;
+          // bank angle protection (airliner normal law)
+          if (F.bankMax && !this.maneuver) {
+            if (bank > F.bankMax) pCmd = Math.min(pCmd, -(bank - F.bankMax) * 2);
+            if (bank < -F.bankMax) pCmd = Math.max(pCmd, (-F.bankMax - bank) * 2);
+          }
+        }
         else if (this._bankHold !== null) {
           let e = bank - this._bankHold;
           if (e > Math.PI) e -= 2 * Math.PI; else if (e < -Math.PI) e += 2 * Math.PI;
@@ -339,7 +353,9 @@ export class FlightModel {
       const gamma = Math.asin(clamp(this.vel.y / Math.max(this.vel.length(), 1), -1, 1));
       const stick = Math.abs(c.elevator) > 0.04;
       if (stick) this._lastHold = null;
-      if (stick || (Math.abs(bank) > 65 * RAD && !inverted) || qd < 50) {
+      // (an airliner's bank protection goes to ~67 deg: keep the path hold up to there)
+      const bankFree = F && F.bankMax ? F.bankMax + 6 * RAD : 65 * RAD;
+      if (stick || (Math.abs(bank) > bankFree && !inverted) || qd < 50) {
         // remember the path held before a roll, so rolling through doesn't leave a dive behind
         if (!stick && this._gammaHold !== null) this._lastHold = this._gammaHold;
         this._gammaHold = null;

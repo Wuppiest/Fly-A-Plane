@@ -6,6 +6,7 @@ import { canvasTexture } from '../util/geo.js';
 import { clamp } from '../util/noise.js';
 import { HALF, WORLD_SIZE } from '../world/terrain.js';
 import { layoutJet } from './jetCockpit.js';
+import { layoutAirbus } from './airbusCockpit.js';
 
 const PANEL_Z = -0.4;
 const FONT = '"Segoe UI", "Helvetica Neue", Arial, sans-serif';
@@ -590,6 +591,7 @@ export class InstrumentPanel {
     this.cp = parts.cockpit;
     if (spec.panel === 'cub') this.layoutCub(spec, world, mapImage);
     else if (spec.panel === 'jet') layoutJet(this, spec, world, mapImage);
+    else if (spec.panel === 'airbus') layoutAirbus(this, spec, world, mapImage);
     else this.layoutC172(spec, world, mapImage);
   }
 

@@ -38,6 +38,15 @@ npm run build   # erzeugt dist/game.js
   Head-up-Display (Horizontleiter und Flugbahnmarker liegen auf dem echten Horizont),
   Triebwerks-, Karten- und Fluglagebildschirm; Mach 1,6 in großer Höhe. Ohne Flughilfe
   sind Manöver jenseits des Strömungsabrisses möglich, aber über 13 g bricht die Zelle.
+- **Airbus A320neo** (inspiriert): Verkehrsflugzeug mit zwei Mantelstromtriebwerken,
+  einziehbarem Bugfahrwerk und Doppelrädern, Klappen, automatischen Bodenspoilern und
+  Fly-by-Wire im Stil des „Normal Law“: A/D steuern die Rollrate (max. 15°/s), losgelassen
+  bleibt die Schräglage bis 33° stehen, mehr als 67° lässt der Computer nicht zu; Lastfaktor
+  2,5 g / −1 g. Glascockpit mit zwei PFD, zwei Navigationsdisplays, E/WD (N1, EGT,
+  Treibstoff, Klappen, Memo), Systemseite (Fahrwerk, Bremsen, Spoiler) und FCU-Leiste,
+  Sidesticks, Schubhebel und Kopilot. Start bei ca. 145–160 kt (Klappen ABHEBEN,
+  Nase nicht über ~11°, sonst Tailstrike), Anflug ca. 140 kt mit LANDEN und Fahrwerk,
+  am besten an der langen Piste von Sonnenfeld (SFI)
 - **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
   Booten und 5 Flughäfen (Asphalt- und Graspisten)
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
@@ -53,7 +62,7 @@ npm run build   # erzeugt dist/game.js
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
-| G | Fahrwerk ein-/ausfahren (F-22; Cessna und Cub fest) |
+| G | Fahrwerk ein-/ausfahren (F-22, A320; Cessna und Cub fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |
