@@ -31,7 +31,7 @@ export const RAPTOR = {
   aero: {
     S: 78, b: 13.56, c: 7,
     CL0: 0.05, CLa: 3.6, CLflap: 0.35, alphaStall: 30 * D, alphaStallNeg: 18 * D, flapStallReduce: 0, postStallCL: 1.9,
-    CD0: 0.02, CDspoiler: 0.035, CDflap: 0.04, k: 0.15, CDgear: 0.025, CDwave: 0.028,
+    CD0: 0.02, CDspoiler: 0.11, CDflap: 0.04, k: 0.15, CDgear: 0.025, CDwave: 0.028,
     CYb: -0.8, CYdr: 0.15,
     Clb: -0.06, Clda: 0.07, Clp: -0.3, Clr: 0.05,
     Cm0: 0.0, Cma: -0.3, Cmde: 0.45, Cmq: -6, Cmflap: -0.03,

@@ -263,16 +263,19 @@ export class FlightModel {
       // deploy the ground spoilers by themselves after touchdown
       const onGnd = this.state.onGround;
       const ground = sp.groundSpoilers && onGnd && c.throttle < 0.05 && V > 15;
-      const want = ground ? 1 : this.speedbrake ? (onGnd ? 1 : sp.speedbrakeMax ?? 0.6) : 0;
-      this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt * 0.8, dt * 1.5);
-      if (sp.groundSpoilers) CL *= 1 - (onGnd ? 0.6 : 0.3) * this.spoilers;
+      // like the real Airbus/Boeing: in the air the brakes retract by themselves
+      // close to the stall angle (the lever stays out and they return once faster)
+      const prot = !onGnd && this.assist && sp.groundSpoilers && sp.fbw && alpha > sp.fbw.alphaMax - 2.5 * RAD;
+      const want = ground ? 1 : this.speedbrake && !prot ? (onGnd ? 1 : sp.speedbrakeMax ?? 0.85) : 0;
+      this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt * 1.2, dt * 3);
+      if (sp.groundSpoilers) CL *= 1 - (onGnd ? 0.6 : 0.12) * this.spoilers;
     }
     const stalled = alpha > aStall;
     // ground effect
     const agl = this.state.aglM ?? 100;
     const hb = Math.max(0.05, agl / b);
     const ge = (16 * hb * hb) / (1 + 16 * hb * hb);
-    const CD = A.CD0 + (this.spoilers || 0) * (A.CDspoiler ?? 0.13) + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
+    const CD = A.CD0 + (this.spoilers || 0) * (A.CDspoiler ?? 0.34) + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
       + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0);
     const CY = A.CYb * beta + A.CYdr * c.rudder * (qTail / Math.max(qd, 1)) * 0.6;
 
