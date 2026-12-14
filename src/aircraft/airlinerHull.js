@@ -149,7 +149,7 @@ export function capGeometry(prof, z, scale, facePlusZ) {
     pts.push([Math.sin(a) * r, s.y0 + Math.cos(a) * r, z]);
   }
   const c = [0, s.y0, z], pos = [];
-  for (let j = 0; j < N; j++) pos.push(...c, ...(facePlusZ ? pts[j] : pts[j + 1]), ...(facePlusZ ? pts[j + 1] : pts[j]));
+  for (let j = 0; j < N; j++) pos.push(...c, ...(facePlusZ ? pts[j + 1] : pts[j]), ...(facePlusZ ? pts[j] : pts[j + 1])); // counter-clockwise seen from the side it faces
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();

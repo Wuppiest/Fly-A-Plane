@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { paintByNormal } from '../util/geo.js';
 import { add, box, beam, mat, vcMat, surface, hinged, PROFILE_WEDGE, wheel } from './modelkit.js';
 import { buildPilot } from './exterior.js';
+import { buildDeck } from './airlinerDeck.js';
 import { makeProfile, shellGeometry, capGeometry, hullTextures, liningHalfWidth, liningTop, LINING_SCALE } from './airlinerHull.js';
 
 const D = Math.PI / 180;
@@ -299,7 +300,7 @@ const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) 
 // built in base units inside a group scaled with cockpit.k
 function buildInterior(root, parts, T, prof, cockpit, liningTex) {
   const C = {
-    panel: '#3a3f46', glare: '#23262b', seat: '#3c4656', floor: '#4b4d52', console: '#454b53',
+    panel: T.yoke ? '#4a4f55' : '#56616c', glare: '#23262b', seat: '#3c4656', floor: '#4b4d52', console: '#454b53',
     dark: '#2b2f35', metal: '#c2c7cc', wall: '#9d998f', door: '#7f7b73',
   };
   const { k, off } = cockpit;
@@ -370,7 +371,7 @@ function buildInterior(root, parts, T, prof, cockpit, liningTex) {
   parts.flapLever = fl;
   // gear lever on the centre panel, right of the lower display
   const gh = new THREE.Group();
-  gh.position.set(0.2, 0.17, -13.70);
+  gh.position.set(0.33, 0.17, -13.70);
   gh.userData.y0 = 0.17;
   cp.add(gh);
   box(gh, 0.02, 0.02, 0.06, C.metal, 0, 0, 0.03);
@@ -389,19 +390,30 @@ function buildInterior(root, parts, T, prof, cockpit, liningTex) {
       const column = new THREE.Group();
       column.position.set(s * 0.55, FY, -13.45);
       cp.add(column);
-      beam(column, [0, 0, 0], [0, 0.52, 0.04], 0.06, 0.06, C.dark);
+      beam(column, [0, 0, 0], [0, 0.7, 0.05], 0.07, 0.07, C.dark);
+      box(column, 0.16, 0.05, 0.16, C.dark, 0, 0.02, 0);
       const wh = new THREE.Group();
-      wh.position.set(0, 0.55, 0.05);
+      wh.position.set(0, 0.74, 0.07);
+      wh.rotation.x = -0.25;
       column.add(wh);
-      box(wh, 0.3, 0.035, 0.035, C.dark, 0, 0, 0);
-      for (const dx of [-0.15, 0.15]) box(wh, 0.035, 0.14, 0.035, C.dark, dx, 0.055, 0);
+      box(wh, 0.1, 0.07, 0.05, '#2a2d31', 0, 0, 0); // hub
+      box(wh, 0.085, 0.06, 0.004, '#d8d8d2', 0, 0.002, 0.027); // checklist clip
+      for (const dx of [-1, 1]) {
+        beam(wh, [dx * 0.04, -0.02, 0], [dx * 0.15, -0.035, 0], 0.035, 0.03, '#2a2d31');
+        beam(wh, [dx * 0.15, -0.045, 0], [dx * 0.17, 0.1, 0], 0.036, 0.036, '#1e2124'); // horn grip
+        box(wh, 0.03, 0.015, 0.02, '#c9a227', dx * 0.168, 0.085, 0.012); // trim switch
+        box(wh, 0.02, 0.012, 0.02, C.dark, dx * 0.12, -0.04, 0.02);
+      }
       parts.yokes.push({ column, wheel: wh, z0: -13.45 });
     } else {
       const st = new THREE.Group();
       st.position.set(s * 1.0, CY, -13.15);
       cp.add(st);
+      add(st, new THREE.CylinderGeometry(0.035, 0.04, 0.02, 10), '#1c1f22', 0, 0.01, 0); // boot
       add(st, new THREE.CylinderGeometry(0.014, 0.02, 0.1, 8), C.dark, 0, 0.05, 0);
       box(st, 0.045, 0.11, 0.055, C.dark, 0, 0.14, -0.005, 0.2, 0, 0);
+      box(st, 0.012, 0.012, 0.012, '#c11', -s * 0.02, 0.2, 0.0); // takeover button
+      box(st, 0.012, 0.025, 0.012, '#111', 0, 0.12, -0.035); // trigger
       parts.sticks.push(st);
     }
     // seat
@@ -424,6 +436,7 @@ function buildInterior(root, parts, T, prof, cockpit, liningTex) {
     add(cp, block(range(-13.45, -12.3, 5), () => -0.5, () => 0.5, (z) => top(z) - 0.12, top), C.panel);
     for (let i = 0; i < 5; i++) box(cp, 0.85, 0.01, 0.02, C.dark, 0, ceil(0.52, -13.3 + i * 0.22) - 0.125, -13.3 + i * 0.22);
   }
+  buildDeck(cp, T, { hw, ceil, FY });
   // cockpit door in the back wall
   box(cp, 0.75, 1.75, 0.04, C.door, 0, FY + 0.875, -11.87);
   // first officer in the right seat
