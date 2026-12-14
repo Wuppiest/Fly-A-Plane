@@ -66,7 +66,7 @@ export class PlayerAircraft {
   }
 
   resetView() {
-    this.look.yaw = 0; this.look.pitch = -9 * D; this.wheelZoom = 0;
+    this.look.yaw = 0; this.look.pitch = this.spec.lookPitch ?? -9 * D; this.wheelZoom = 0;
     this.chase.yaw = 0; this.chase.pitch = 10 * D; this.chase.dist = 1;
   }
 

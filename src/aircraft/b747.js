@@ -8,18 +8,29 @@ const doorsMain = [[-26.8, -26.0], [-15.5, -14.7], [-1.5, -0.7], [9.5, 10.3]];
 
 export const B747_TYPE = {
   hull: {
-    k: 1.55, tipZ: -33, cylEnd: 14, nose: 'round',
-    cuts: doorsMain.flat(),
-    doors: doorsMain.map(([z0, z1]) => ({ z0, z1, y0: -1.3, y1: 1.2 })),
-    cheat: [1.15, 1.45, -32, 18],
-    rows: [{ y: 0.75, z0: -27.6, z1: 12.0, step: 0.55, skip: doorsMain.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.3, w: 0.21 }],
+    body: { rx: 3.07, ry: 3.21, y0: 0 },
+    nose: [
+      [-33.0, -0.75, -1.05, 0.08], [-32.75, 0.15, -1.85, 1.0], [-32.3, 0.95, -2.45, 1.75], [-31.6, 1.75, -2.85, 2.35],
+      [-30.8, 2.4, -3.07, 2.75], [-29.8, 2.9, -3.17, 2.98], [-28.6, 3.15, -3.21, 3.06], [-27.0, 3.21, -3.21, 3.07],
+    ],
+    // upper deck: z, crown, half width, half height of the bubble
+    hump: [
+      [-31.9, 1.2, 0.6, 0.5], [-31.2, 2.35, 1.35, 1.3], [-30.4, 3.25, 1.75, 1.75], [-29.5, 3.95, 1.95, 2.0],
+      [-28.5, 4.6, 2.08, 2.15], [-27.0, 4.82, 2.12, 2.18], [-24.0, 4.85, 2.12, 2.15], [-11.0, 4.85, 2.12, 2.15],
+      [-7.5, 4.7, 2.05, 2.1], [-4.5, 4.2, 1.8, 1.8], [-2.2, 3.6, 1.3, 1.2], [-0.5, 3.15, 0.8, 0.6],
+    ],
+    cylEnd: 14, tailK: 1.55,
+    doors: [
+      ...doorsMain.map(([z0, z1]) => ({ z0, z1, y0: -1.35, y1: 0.75 })),
+      { z0: -21.6, z1: -20.9, y0: 3.25, y1: 4.55 },
+    ],
+    stripes: [{ y0: 1.2, y1: 1.5, z0: -32.5, z1: 18, color: '#c0392b' }, { y0: 1.55, y1: 1.62, z0: -32.5, z1: 18, color: '#f4d03f' }],
+    rows: [
+      { y: 0.45, z0: -27.6, z1: 12.0, step: 0.53, skip: doorsMain.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.3, w: 0.2 },
+      { y: 3.95, z0: -20.0, z1: -8.0, step: 0.53, h: 0.26, w: 0.18 },
+    ],
   },
-  cockpitHull: 'hump',
-  hump: {
-    k: 1.0, y: 3.7, tipZ: -29, cylEnd: -10,
-    taper: [[-10, 1.98, 2.07, 3.7], [-6, 1.75, 1.6, 3.3], [-2.5, 1.2, 0.9, 2.6], [-0.5, 0.6, 0.4, 2.3]],
-    rows: [{ y: 4.15, z0: -24.5, z1: -11.5, step: 0.55, h: 0.24, w: 0.17 }],
-  },
+  cockpit: { k: 1.0, y: 3.72, z: -28.1 },
   yoke: true,
   wing: {
     y: -1.9, dihedral: 7, flapFrac: 0.24, flapStart: 3.4,
@@ -85,5 +96,5 @@ export const B747 = {
     air: { speed: 130, throttle: 0.45, agl: 1500, gearUp: true },
     final: { speed: 77, throttle: 0.42, flapIndex: 2, dist: 8000 },
   },
-  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · nur lange Pisten (SFI)',
+  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · nur lange Pisten (z. B. FRA, MUC)',
 };

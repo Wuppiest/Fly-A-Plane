@@ -474,11 +474,13 @@ function buildCompass() {
 export function buildGps(world, mapImage) {
   const W = 512, H = 352;
   const d = new CanvasDisplay(W, H, 0.19, 0.1306, { emissive: 0.8 });
-  const rangeM = 9000; // vertical span shown above the aircraft
+  let rangeM = 9000; // vertical span shown above the aircraft (grows with speed)
   let acc = 0;
   d.update = (st, fm, dt) => {
     acc += dt;
     if (acc < 0.1) return;
+    const want = Math.min(60000, Math.max(9000, st.gs * 0.5144 * 420));
+    rangeM += (want - rangeM) * Math.min(1, acc * 0.5);
     acc = 0;
     const ctx = d.ctx;
     ctx.fillStyle = '#0a1a2c'; ctx.fillRect(0, 0, W, H);

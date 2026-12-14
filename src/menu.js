@@ -31,7 +31,7 @@ const CONTROLS = [
 export class Menu {
   constructor() {
     this.game = null;
-    this.free = { aircraft: 'c172', airport: 'SFI', start: 'runway', time: 'noon', clouds: 'few', wind: 'calm' };
+    this.free = { aircraft: 'c172', airport: 'FRA', start: 'runway', time: 'noon', clouds: 'few', wind: 'calm' };
     this.returnTo = 'main';
     this.build();
   }
@@ -47,10 +47,11 @@ export class Menu {
         <div class="card-sub">${a.info}</div>
         ${a.available ? '' : '<em class="badge">BALD</em>'}
       </button>`).join('');
-    $('#airport-list').innerHTML = AIRPORT_DEFS.map((a) => `
+    const groups = [['hub', 'Drehkreuze'], ['large', 'Große Flughäfen'], ['medium', 'Regionalflughäfen'], ['small', 'Flugplätze']];
+    $('#airport-list').innerHTML = groups.map(([size, label]) => `<div class="row-group">${label}</div>` + AIRPORT_DEFS.filter((a) => a.size === size).map((a) => `
       <button class="row ${a.id === this.free.airport ? 'selected' : ''}" data-airport="${a.id}">
-        <b>${a.id}</b><span>${a.name}</span><small>${a.length} m · ${a.surface === 'grass' ? 'Gras' : 'Asphalt'}</small>
-      </button>`).join('');
+        <b>${a.id}</b><span>${a.name}<i>${a.city !== a.name ? ' · ' + a.city : ''}</i></span><small>${1 + (a.extra?.length || 0) > 1 ? (1 + a.extra.length) + ' Pisten · ' : ''}${a.length} m · ${a.surface === 'grass' ? 'Gras' : 'Asphalt'}</small>
+      </button>`).join('')).join('');
     $('#lesson-list').innerHTML = LESSONS.map((l, i) => `
       <button class="lesson" data-lesson="${l.id}">
         <div class="lesson-num">${i + 1}</div>

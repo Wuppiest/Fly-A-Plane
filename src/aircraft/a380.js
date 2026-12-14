@@ -8,17 +8,24 @@ const doorsUpper = [[-21.2, -20.2], [-1.9, -0.9], [10.2, 11.2]];
 
 export const A380_TYPE = {
   hull: {
-    k: 1.85, tipZ: -36, cylEnd: 13.4,
-    cuts: [...doorsMain.flat(), ...doorsUpper.flat()],
+    body: { rx: 3.6, ry: 4.05, y0: 0 },
+    nose: [
+      [-36.0, -1.15, -1.5, 0.08], [-35.8, -0.3, -2.35, 1.1], [-35.4, 0.45, -3.05, 1.95], [-34.8, 1.2, -3.5, 2.6],
+      [-34.0, 2.0, -3.8, 3.05], [-33.0, 2.75, -3.97, 3.35], [-31.8, 3.35, -4.03, 3.52], [-30.3, 3.8, -4.05, 3.58],
+      [-28.5, 4.05, -4.05, 3.6],
+    ],
+    cylEnd: 13.4, tailK: 1.85,
     doors: [
-      ...doorsMain.map(([z0, z1]) => ({ z0, z1, y0: -2.3, y1: 0.4 })),
-      ...doorsUpper.map(([z0, z1]) => ({ z0, z1, y0: 1.0, y1: 3.2 })),
+      ...doorsMain.map(([z0, z1]) => ({ z0, z1, y0: -2.35, y1: -0.25 })),
+      ...doorsUpper.map(([z0, z1]) => ({ z0, z1, y0: 0.95, y1: 3.0 })),
     ],
     rows: [
-      { y: -0.75, z0: -25.0, z1: 11.6, step: 0.55, skip: doorsMain.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.36, w: 0.24 },
-      { y: 2.15, z0: -23.0, z1: 12.2, step: 0.55, skip: doorsUpper.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.34, w: 0.24 },
+      { y: -0.85, z0: -25.0, z1: 11.6, step: 0.53, skip: doorsMain.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.36, w: 0.25 },
+      { y: 2.1, z0: -23.0, z1: 12.2, step: 0.53, skip: doorsUpper.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.34, w: 0.24 },
     ],
+    stripes: [{ y0: 0.5, y1: 0.62, z0: -34, z1: 30, color: '#e0b84a' }],
   },
+  cockpit: { k: 1.1, y: 0.95, z: -33.5 },
   wing: {
     y: -2.6, dihedral: 5.6, flapFrac: 0.22, flapStart: 4.3,
     root: { s: 2.6, le: -14.0, te: 6.5, t: 2.0 }, kink: { s: 13.5, le: -4.8, te: 6.0, t: 1.25 }, tip: { s: 39.9, le: 15.5, te: 20.0, t: 0.35 },
@@ -81,5 +88,5 @@ export const A380 = {
     air: { speed: 130, throttle: 0.45, agl: 1500, gearUp: true },
     final: { speed: 75, throttle: 0.42, flapIndex: 2, dist: 8000 },
   },
-  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · nur lange Pisten (SFI)',
+  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · nur lange Pisten (z. B. FRA, MUC)',
 };

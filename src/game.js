@@ -64,7 +64,7 @@ export class Game {
   /** heavy world generation, split so the loading screen can paint */
   async load(progress) {
     const tick = () => new Promise((r) => setTimeout(r, 16));
-    progress(0.05, 'Insel wird erzeugt …');
+    progress(0.05, 'Deutschland wird erzeugt …');
     await tick();
     this.world = new World(this.scene);
     progress(0.4, 'Flughäfen & Wälder …');
@@ -81,7 +81,9 @@ export class Game {
     this.world.buildDetails(parked, TREE_DENSITY[settings.trees] ?? 1);
     progress(0.7, 'Karten & Instrumente …');
     await tick();
-    this.mapImage = this.world.createMapImage(1024);
+    this.mapImage = this.world.createMapImage(2048);
+    this.menuCenter = this.world.airportById('FRA');
+    this.world.prepare(this.menuFocus());
     this.player = null;
     this.setAircraft('c172');
     this.player.model.visible = false;
@@ -122,6 +124,12 @@ export class Game {
     for (const c of [this.camera, this.menuCam]) { c.aspect = w / h; c.updateProjectionMatrix(); }
   }
 
+  /** the menu flies around Frankfurt: between the airport and the skyline */
+  menuFocus() {
+    const ap = this.menuCenter;
+    return { x: ap.x + 2600, y: ap.elev, z: ap.z - 1800 };
+  }
+
   // ------------------------------------------------------------ flights
   startPosition(ap, start) {
     const w = this.world.wind;
@@ -144,7 +152,16 @@ export class Game {
       case 'air': {
         const a = this.player.spec.starts?.air || { speed: 50, throttle: 0.62, agl: 490 };
         ap.toWorld(dir * (-L / 2 - 4500), 0, p);
-        return { x: p.x, z: p.z, y: ap.elev + a.agl, headingDeg: hdg, onGround: false, speed: a.speed, throttle: a.throttle, pitchDeg: 0, gearUp: !!a.gearUp };
+        // stay clear of hills along the way in (mountain airports)
+        let y = ap.elev + a.agl;
+        const q = new THREE.Vector3();
+        for (let d = -1500; d <= 6000; d += 250) {
+          for (const t of [-600, 0, 600]) {
+            ap.toWorld(dir * (-L / 2 - 4500 + d), t, q);
+            y = Math.max(y, this.world.terrain.heightAt(q.x, q.z) + 260);
+          }
+        }
+        return { x: p.x, z: p.z, y, headingDeg: hdg, onGround: false, speed: a.speed, throttle: a.throttle, pitchDeg: 0, gearUp: !!a.gearUp };
       }
       case 'final': {
         const f = this.player.spec.starts?.final || { speed: 36, throttle: 0.3, flapIndex: 1, dist: 2600 };
@@ -192,6 +209,7 @@ export class Game {
     const ap = this.world.airportById(cfg.airport);
     this.startAirport = ap;
     const sp = this.startPosition(ap, cfg.start);
+    this.world.prepare({ x: sp.x, y: sp.y ?? ap.elev, z: sp.z });
     const fm = this.player.fm;
     fm.reset(sp);
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
@@ -433,7 +451,7 @@ export class Game {
             this.ui.onCrash(p.fm.crashReason);
           }
         }
-        this.world.update(dt);
+        this.world.update(dt, this.camera.getWorldPosition(this._focus || (this._focus = new THREE.Vector3())));
         this.audio.update(p.fm);
       }
       // the explosion keeps burning behind the crash screen
@@ -448,12 +466,12 @@ export class Game {
       cam = this.menuCam;
       this.menuT += dt;
       const a = this.menuT * 0.018 + 2.2;
-      const r = 7200;
-      const cx = 1000, cz = 1500;
-      this.menuCam.position.set(cx + Math.cos(a) * r, 620 + Math.sin(this.menuT * 0.05) * 80, cz + Math.sin(a) * r);
+      const r = 4200;
+      const { x: cx, z: cz, y: cy } = this.menuFocus();
+      this.menuCam.position.set(cx + Math.cos(a) * r, cy + 520 + Math.sin(this.menuT * 0.05) * 80, cz + Math.sin(a) * r);
       const ta = a + 0.65;
-      this.menuCam.lookAt(cx + Math.cos(ta) * r * 0.45, 180, cz + Math.sin(ta) * r * 0.45);
-      this.world.update(dt);
+      this.menuCam.lookAt(cx + Math.cos(ta) * r * 0.35, cy + 60, cz + Math.sin(ta) * r * 0.35);
+      this.world.update(dt, this.menuCam.position);
       this.world.sky.update(this.menuCam, this.menuCam.position);
     }
     this.renderer.render(this.scene, cam);

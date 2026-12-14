@@ -46,16 +46,23 @@ npm run build   # erzeugt dist/game.js
   Treibstoff, Klappen, Memo), Systemseite (Fahrwerk, Bremsen, Spoiler) und FCU-Leiste,
   Sidesticks, Schubhebel und Kopilot. Start bei ca. 145–160 kt (Klappen ABHEBEN,
   Nase nicht über ~11°, sonst Tailstrike), Anflug ca. 140 kt mit LANDEN und Fahrwerk,
-  am besten an der langen Piste von Sonnenfeld (SFI)
+  am besten an einer langen Piste wie Frankfurt (FRA) oder München (MUC)
 - **Boeing 747-400** (inspiriert): Jumbo-Jet mit Oberdeck-Buckel, vier Triebwerken,
   Steuerhörnern statt Sidesticks und vier Fahrwerksbeinen. Die Flughilfe begrenzt die
-  Schräglage auf 60°. Abheben bei ca. 160 kt nach rund 1500 m, nur in Sonnenfeld (SFI).
+  Schräglage auf 60°. Abheben bei ca. 160 kt nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER).
 - **Airbus A380** (inspiriert): Doppelstock-Riese mit 80 m Spannweite, vier Triebwerken,
   Vierrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
-  nach rund 1500 m, nur in Sonnenfeld (SFI). Bei beiden Großraumjets: Anflug mit
+  nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER). Bei beiden Großraumjets: Anflug mit
   ca. 35–45 % Schub, abfangen ab etwa 40–50 ft.
-- **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
-  Booten und 5 Flughäfen (Asphalt- und Graspisten)
+- **Deutschland-Karte** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen
+  (Natural Earth, gemeinfrei), nachmodellierten Mittelgebirgen und Alpen, rund 90 Städten an ihren echten
+  Orten (dichte Innenstädte, Hochhäuser in Frankfurt, Berlin, Hamburg …) und Wahrzeichen wie Fernsehturm,
+  Kölner Dom, Elbphilharmonie, Brandenburger Tor und Neuschwanstein. Die Landschaft wird in Kacheln um
+  das Flugzeug herum nachgeladen.
+- **22 Flughäfen** an ihren echten Positionen und mit echten Pistenrichtungen und -längen: Drehkreuze mit
+  Parallelpisten (FRA, MUC, BER, AMS), große Flughäfen (HAM, DUS, CGN, STR, HAJ, LEJ, NUE, BRE, BRU, ZRH,
+  VIE, PRG), Regionalflughäfen (FDH, INN, Sylt, Freiburg) und Graspisten (Wasserkuppe, Rügen).
+  Flughäfen selbst sind in voller Größe gebaut, nur die Abstände dazwischen sind verkleinert.
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
   Fahrwerksfederung, Bremsen und Absturzerkennung; Landebewertung in ft/min
 - Synthetischer Sound: Motor, Propeller, Fahrtwind, Rollgeräusch, Überziehwarnung, Klappenmotor

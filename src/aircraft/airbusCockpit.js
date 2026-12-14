@@ -373,16 +373,16 @@ function buildFcu() {
 
 /** fill an InstrumentPanel with the airliner cockpit */
 export function layoutAirbus(panel, spec, world, mapImage) {
-  const pz = -13.72; // panel face
-  const y = 0.315;
+  const pz = -13.695; // panel face (z -13.70)
+  const y = 0.43;
   panel.placeRect(buildPfd(spec), -0.8, y, SCREEN, SCREEN, pz);
   panel.gps = panel.placeRect(buildNd(spec, world, mapImage), -0.555, y, SCREEN, SCREEN, pz);
-  panel.placeRect(buildEwd(spec), 0, 0.315, SCREEN, SCREEN, pz);
-  panel.placeRect(buildSd(spec), 0, 0.07, SCREEN, SCREEN, pz);
+  panel.placeRect(buildEwd(spec), 0, y, SCREEN, SCREEN, pz);
+  panel.placeRect(buildSd(spec), 0, y - 0.235, SCREEN, SCREEN, pz);
   panel.placeRect(buildNd(spec, world, mapImage), 0.555, y, SCREEN, SCREEN, pz);
   panel.placeRect(buildPfd(spec), 0.8, y, SCREEN, SCREEN, pz);
-  // FCU on the front edge of the glareshield (face at z -13.66)
-  panel.placeRect(buildFcu(), 0, 0.485, 0.9, 0.0563, -13.668, false);
+  // FCU on the rear face of the glareshield (z -13.68)
+  panel.placeRect(buildFcu(), 0, 0.615, 0.9, 0.0563, -13.676, false);
   // tablet on the captain's side window sill
   panel.placeEfb([-1.02, 0.5, -12.95], [-0.35, 1.05], 0.85);
 }

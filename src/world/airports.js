@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Merger, lambert, canvasTexture } from '../util/geo.js';
 import { mulberry32 } from '../util/noise.js';
+import { AIRPORT_DEFS } from './region.js';
 
 // Surface heights above the flattened terrain. Every layer gets its own height so
 // overlapping surfaces never share a plane (no z-fighting).
@@ -9,13 +10,7 @@ const H_GRASS_RWY = 0.10;
 const H_TAXI = 0.18;
 const H_APRON = 0.12;
 
-export const AIRPORT_DEFS = [
-  { id: 'SFI', name: 'Sonnenfeld International', x: 1750, z: 3750, heading: 75, length: 2200, width: 40, surface: 'asphalt', size: 'large', side: 1 },
-  { id: 'SEH', name: 'Seehafen', x: 10250, z: -750, heading: 45, length: 1200, width: 25, surface: 'asphalt', size: 'medium', side: -1 },
-  { id: 'TNT', name: 'Tannental', x: -8500, z: -1750, heading: 135, length: 950, width: 22, surface: 'asphalt', size: 'medium', side: 1 },
-  { id: 'ADH', name: 'Adlerhorst', x: 3250, z: -3000, heading: 105, length: 700, width: 22, surface: 'grass', size: 'small', side: 1 },
-  { id: 'MWI', name: 'Möweninsel', x: 12600, z: 12200, heading: 100, length: 700, width: 22, surface: 'grass', size: 'small', side: -1 },
-];
+export { AIRPORT_DEFS };
 
 function runwayNumber(hdg) {
   let n = Math.round(((hdg % 360) + 360) % 360 / 10) % 36;
@@ -41,8 +36,9 @@ function makeCanvas(w, h) {
 
 const textureCache = new Map();
 
-function runwayEndTexture(W, endLen, number) {
-  const key = `end-${W}-${endLen}-${number}`;
+function runwayEndTexture(W, endLen, designator) {
+  const key = `end-${W}-${endLen}-${designator}`;
+  const number = designator.slice(0, 2), letter = designator.slice(2);
   if (textureCache.has(key)) return textureCache.get(key);
   const cw = 512, ch = 2048;
   const c = makeCanvas(cw, ch);
@@ -73,6 +69,7 @@ function runwayEndTexture(W, endLen, number) {
   ctx.save();
   ctx.scale(W >= 30 ? 0.55 : 0.45, 1);
   ctx.fillText(number, 0, 0);
+  if (letter) ctx.fillText(letter, 0, -16); // parallel runways: L / C / R beyond the number
   ctx.restore();
   ctx.restore();
   // touchdown zone & aiming point
@@ -164,48 +161,121 @@ export class Airport {
   constructor(def, terrain) {
     Object.assign(this, def);
     this.hdgRad = THREE.MathUtils.degToRad(def.heading);
-    this.elev = Math.round(Math.max(10, terrain.naturalHeight(def.x, def.z)));
     this.numberA = runwayNumber(def.heading);
     this.numberB = runwayNumber(def.heading + 180);
-    this.surfaces = [];
     const W = def.width, L = def.length, sd = def.side;
-    this.runway = { s0: -L / 2, s1: L / 2, t0: -W / 2, t1: W / 2 };
-    const rwyH = def.surface === 'grass' ? H_GRASS_RWY : H_RUNWAY;
-    this.surfaces.push({ ...this.runway, h: rwyH, type: def.surface === 'grass' ? 'grassRunway' : 'asphalt' });
+    const big = def.size === 'hub' || def.size === 'large';
+    const grass = def.surface === 'grass';
 
-    // layout in (s, t) — lateral distances are signed with `side`
+    // ---- runways (all parallel to the main one) ----
+    this.runways = [{ s0: -L / 2, s1: L / 2, t: 0, w: W }];
+    for (const [lat, along, len, wid] of def.extra || []) this.runways.push({ s0: along - len / 2, s1: along + len / 2, t: lat, w: wid });
+    // designators: L/C/R as seen from each direction
+    const byT = [...this.runways].sort((p, q) => p.t - q.t);
+    const letters = byT.length === 2 ? ['L', 'R'] : byT.length === 3 ? ['L', 'C', 'R'] : [''];
+    byT.forEach((rw, i) => {
+      rw.desA = this.numberA + (letters[i] || '');
+      rw.desB = this.numberB + (letters[byT.length - 1 - i] || '');
+    });
+    this.runway = { s0: -L / 2, s1: L / 2, t0: -W / 2, t1: W / 2 };
+    this.surfaces = [];
+    const rwyH = grass ? H_GRASS_RWY : H_RUNWAY;
+    for (const rw of this.runways) {
+      rw.h = rwyH;
+      this.surfaces.push({ s0: rw.s0, s1: rw.s1, t0: rw.t - rw.w / 2, t1: rw.t + rw.w / 2, h: rwyH, type: grass ? 'grassRunway' : 'asphalt' });
+    }
+
+    // ---- taxiways and apron, in (s, t); `side` puts the apron left or right ----
     const lat = (a, b) => (sd > 0 ? [a, b] : [-b, -a]);
     this.taxis = [];
-    if (def.size === 'large') {
-      const tw = 18, tc = W / 2 + 70; // parallel taxiway centre
-      const [a, b] = lat(tc - tw / 2, tc + tw / 2);
-      this.taxis.push({ s0: -L / 2 + 10, s1: L / 2 - 10, t0: a, t1: b, along: 's' });
-      for (const s of [-L / 2 + 19, 0, L / 2 - 19]) {
-        const [c0, c1] = lat(W / 2, tc - tw / 2);
-        this.taxis.push({ s0: s - 9, s1: s + 9, t0: c0, t1: c1, along: 't' });
+    const tw = def.size === 'hub' ? 23 : def.size === 'large' ? 20 : def.size === 'medium' ? 15 : 12;
+    this.taxiW = tw;
+    if (big) {
+      const tcD = W / 2 + (def.size === 'hub' ? 95 : 80); // parallel taxiway centre (distance)
+      const [a, b] = lat(tcD - tw / 2, tcD + tw / 2);
+      this.taxis.push({ s0: -L / 2 + 12, s1: L / 2 - 12, t0: a, t1: b, along: 's' });
+      for (const s of [-L / 2 + 25, -L / 4, 0, L / 4, L / 2 - 25]) {
+        const [c0, c1] = lat(W / 2, tcD - tw / 2);
+        this.taxis.push({ s0: s - tw / 2, s1: s + tw / 2, t0: c0, t1: c1, along: 't' });
       }
-      const [p0, p1] = lat(tc + tw / 2, tc + tw / 2 + 130);
-      this.apron = { s0: -260, s1: 260, t0: p0, t1: p1 };
+      const depth = def.size === 'hub' ? 260 : 170;
+      const half = def.size === 'hub' ? Math.min(L / 2 - 200, 800) : Math.min(L / 2 - 200, 420);
+      const [p0, p1] = lat(tcD + tw / 2, tcD + tw / 2 + depth);
+      this.apron = { s0: -half, s1: half, t0: p0, t1: p1 };
+      this.mainTaxiOuter = sd * (tcD + tw / 2);
     } else {
-      const tw = def.size === 'medium' ? 15 : 12;
       const gap = def.size === 'medium' ? 55 : 40;
       const [c0, c1] = lat(W / 2, W / 2 + gap);
       this.taxis.push({ s0: -tw / 2, s1: tw / 2, t0: c0, t1: c1, along: 't' });
       const [p0, p1] = lat(W / 2 + gap, W / 2 + gap + (def.size === 'medium' ? 90 : 60));
       this.apron = { s0: def.size === 'medium' ? -140 : -80, s1: def.size === 'medium' ? 140 : 80, t0: p0, t1: p1 };
     }
-    const taxiType = def.surface === 'grass' ? 'grassTaxi' : 'asphalt';
-    for (const t of this.taxis) this.surfaces.push({ ...t, h: def.surface === 'grass' ? H_GRASS_RWY - 0.04 : H_TAXI, type: taxiType });
-    this.surfaces.push({ ...this.apron, h: def.surface === 'grass' ? H_GRASS_RWY - 0.05 : H_APRON, type: def.surface === 'grass' ? 'grassTaxi' : 'asphalt' });
+    // extra runways: own parallel taxiway on the side facing the main runway,
+    // connectors, and links into the main taxi system (all rectangles only
+    // touch at their edges: no two surfaces of equal height overlap)
+    for (const rw of this.runways.slice(1)) {
+      const dir = -Math.sign(rw.t); // toward the main runway
+      const tE = rw.t + dir * (rw.w / 2 + 80);
+      const span = (u, v) => [Math.min(u, v), Math.max(u, v)];
+      const [a, b] = span(tE - tw / 2, tE + tw / 2);
+      this.taxis.push({ s0: rw.s0 + 12, s1: rw.s1 - 12, t0: a, t1: b, along: 's' });
+      for (const s of [rw.s0 + 25, (rw.s0 + rw.s1) / 2, rw.s1 - 25]) {
+        const [c0, c1] = span(rw.t + dir * rw.w / 2, tE - dir * tw / 2);
+        this.taxis.push({ s0: s - tw / 2, s1: s + tw / 2, t0: c0, t1: c1, along: 't' });
+      }
+      const near = tE + dir * tw / 2; // edge of that taxiway facing the main runway
+      const sameSide = Math.sign(rw.t) === sd && this.mainTaxiOuter !== undefined;
+      const from = sameSide ? this.mainTaxiOuter : Math.sign(rw.t) * W / 2;
+      const lo = Math.max(-L / 2 + 12, rw.s0 + 12) + tw, hi = Math.min(L / 2 - 12, rw.s1 - 12) - tw;
+      let cands = sameSide ? [-(this.apron.s1 + 60), this.apron.s1 + 60] : [lo + 280, hi - 280];
+      cands = cands.filter((s) => s >= lo && s <= hi);
+      if (!cands.length && hi > lo) cands = [sameSide ? (Math.abs(lo) > Math.abs(hi) ? lo : hi) : (lo + hi) / 2];
+      for (const s of cands) {
+        const [c0, c1] = span(from, near);
+        this.taxis.push({ s0: s - tw / 2, s1: s + tw / 2, t0: c0, t1: c1, along: 't' });
+      }
+    }
+    const taxiType = grass ? 'grassTaxi' : 'asphalt';
+    for (const t of this.taxis) this.surfaces.push({ ...t, h: grass ? H_GRASS_RWY - 0.04 : H_TAXI, type: taxiType });
+    this.surfaces.push({ ...this.apron, h: grass ? H_GRASS_RWY - 0.05 : H_APRON, type: grass ? 'grassTaxi' : 'asphalt' });
 
-    const farT = sd > 0 ? this.apron.t1 + 70 : this.apron.t0 - 70;
     this.buildingT = sd > 0 ? this.apron.t1 : this.apron.t0;
-    this.extent = Math.hypot(L / 2 + 300, Math.abs(farT) + 300);
+    const bDepth = def.size === 'hub' ? 260 : def.size === 'large' ? 170 : 80;
+    const farT = this.buildingT + sd * bDepth;
+    // footprint (s, t) incl. buildings and approach lights
+    let sMin = -L / 2 - (big ? 420 : 60), sMax = L / 2 + (big ? 420 : 60), tMin = Math.min(farT, -W / 2), tMax = Math.max(farT, W / 2);
+    for (const sf of this.surfaces) { sMin = Math.min(sMin, sf.s0); sMax = Math.max(sMax, sf.s1); tMin = Math.min(tMin, sf.t0); tMax = Math.max(tMax, sf.t1); }
+    this.box = { sMin, sMax, tMin, tMax };
+    this.extent = Math.hypot(Math.max(-sMin, sMax), Math.max(-tMin, tMax)) + 50;
+
+    // field elevation: follow the terrain under the runways (median)
+    const hs = [];
+    for (const rw of this.runways) {
+      for (let k = 0; k <= 8; k++) {
+        const ss = rw.s0 + (rw.s1 - rw.s0) * k / 8;
+        for (const dt of [-150, 0, 150]) {
+          const q = this.toWorld(ss, rw.t + dt);
+          hs.push(terrain.baseAt(q.x, q.z));
+        }
+      }
+    }
+    hs.sort((p, q) => p - q);
+    this.elev = Math.round(Math.max(4, hs[hs.length >> 1]));
+
     terrain.addFlatZone({
-      cx: def.x, cz: def.z, heading: this.hdgRad, halfL: L / 2 + 260,
-      tMin: Math.min(-W / 2, farT) - 230, tMax: Math.max(W / 2, farT) + 230,
-      elev: this.elev, blend: def.size === 'large' ? 900 : 650,
+      cx: def.x, cz: def.z, heading: this.hdgRad, halfL: Math.max(-sMin, sMax) + 120,
+      tMin: tMin - 180, tMax: tMax + 180,
+      elev: this.elev, blend: def.size === 'hub' ? 1400 : big ? 1000 : 650,
     });
+  }
+
+  /** inside the airport grounds (plus a margin)? */
+  contains(x, z, pad = 0) {
+    const dx = x - this.x, dz = z - this.z;
+    if (dx * dx + dz * dz > (this.extent + pad) ** 2) return false;
+    const { s, t } = this.toLocal(x, z);
+    const b = this.box;
+    return s > b.sMin - pad && s < b.sMax + pad && t > b.tMin - pad && t < b.tMax + pad;
   }
 
   /** world -> local runway coordinates (s along runway, t lateral right) */
@@ -262,22 +332,24 @@ export class Airport {
     };
 
     if (this.surface === 'asphalt') {
-      const endLen = Math.min(300, L * 0.32);
-      const midLen = L - 2 * endLen;
-      const endA = new THREE.MeshLambertMaterial({ map: runwayEndTexture(W, endLen, this.numberA) });
-      const endB = new THREE.MeshLambertMaterial({ map: runwayEndTexture(W, endLen, this.numberB) });
-      const midTex = runwayMidTexture(W).clone();
-      midTex.repeat.set(1, midLen / 50);
-      midTex.needsUpdate = true;
-      const mid = new THREE.MeshLambertMaterial({ map: midTex });
-      strip({ s0: -L / 2, s1: -L / 2 + endLen, t0: -W / 2, t1: W / 2 }, H_RUNWAY, endA);
-      const b = strip({ s0: L / 2 - endLen, s1: L / 2, t0: -W / 2, t1: W / 2 }, H_RUNWAY, endB);
-      b.rotation.y = Math.PI;
-      strip({ s0: -L / 2 + endLen, s1: L / 2 - endLen, t0: -W / 2, t1: W / 2 }, H_RUNWAY, mid);
+      for (const rw of this.runways) {
+        const len = rw.s1 - rw.s0, w = rw.w;
+        const endLen = Math.min(300, len * 0.32);
+        const endA = new THREE.MeshLambertMaterial({ map: runwayEndTexture(w, endLen, rw.desA) });
+        const endB = new THREE.MeshLambertMaterial({ map: runwayEndTexture(w, endLen, rw.desB) });
+        const midTex = runwayMidTexture(w).clone();
+        midTex.repeat.set(1, (len - 2 * endLen) / 50);
+        midTex.needsUpdate = true;
+        const t0 = rw.t - w / 2, t1 = rw.t + w / 2;
+        strip({ s0: rw.s0, s1: rw.s0 + endLen, t0, t1 }, H_RUNWAY, endA);
+        const b = strip({ s0: rw.s1 - endLen, s1: rw.s1, t0, t1 }, H_RUNWAY, endB);
+        b.rotation.y = Math.PI;
+        strip({ s0: rw.s0 + endLen, s1: rw.s1 - endLen, t0, t1 }, H_RUNWAY, new THREE.MeshLambertMaterial({ map: midTex }));
+      }
       for (const t of this.taxis) {
         const tex = taxiTexture().clone();
         const len = t.along === 't' ? t.t1 - t.t0 : t.s1 - t.s0;
-        tex.repeat.set(1, len / ((t.along === 't' ? t.s1 - t.s0 : t.t1 - t.t0) * 1.0));
+        tex.repeat.set(1, len / (t.along === 't' ? t.s1 - t.s0 : t.t1 - t.t0));
         tex.needsUpdate = true;
         strip(t, H_TAXI, new THREE.MeshLambertMaterial({ map: tex }));
       }
@@ -300,73 +372,112 @@ export class Airport {
     const sd = this.side;
     const bt = this.buildingT; // apron far edge (signed)
     const away = (d) => bt + sd * d; // further from the runway
-    // edge markers (white blocks) for grass strips, edge lights for asphalt
+    const big = this.size === 'hub' || this.size === 'large';
     if (this.surface === 'grass') {
       for (let s = -L / 2; s <= L / 2 + 0.1; s += 60) {
         for (const t of [-W / 2 - 1.5, W / 2 + 1.5]) mg.box(0.9, 0.35, 0.5, '#f4f4f0', t, 0.17, -s);
       }
     } else {
-      for (let s = -L / 2; s <= L / 2 + 0.1; s += 60) {
-        for (const t of [-W / 2 - 2, W / 2 + 2]) {
-          mg.addAt(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 5), '#555', t, 0.2, -s);
-          mg.addAt(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 6), '#f3efe0', t, 0.46, -s);
+      const post = new THREE.CylinderGeometry(0.05, 0.05, 0.4, 5), lamp = new THREE.CylinderGeometry(0.12, 0.12, 0.12, 6);
+      for (const rw of this.runways) {
+        for (let s = rw.s0; s <= rw.s1 + 0.1; s += 60) {
+          for (const t of [rw.t - rw.w / 2 - 2, rw.t + rw.w / 2 + 2]) {
+            mg.addAt(post.clone(), '#555', t, 0.2, -s);
+            mg.addAt(lamp.clone(), '#f3efe0', t, 0.46, -s);
+          }
+        }
+        // approach light bars before both thresholds (main airports)
+        if (big) {
+          for (const [s0, dir] of [[rw.s0, -1], [rw.s1, 1]]) {
+            for (let k = 1; k <= 10; k++) {
+              const s = s0 + dir * k * 30;
+              const hgt = 0.6 + k * 0.25;
+              mg.box(0.25, hgt, 0.25, '#6d6d6d', rw.t, hgt / 2, -s);
+              mg.box(k % 5 === 0 ? 24 : 6, 0.25, 0.35, '#f5f2e4', rw.t, hgt + 0.12, -s);
+            }
+          }
         }
       }
     }
 
     const hangar = (s, depthCenter, w, d, h, wall, roof) => {
-      // w along s, d along t; door faces the runway
       mg.box(d, h, w, wall, depthCenter, h / 2, -s);
       const roofGeo = new THREE.CylinderGeometry(d / 2, d / 2, w, 7, 1, false, 0, Math.PI);
-      roofGeo.rotateX(Math.PI / 2).rotateZ(Math.PI / 2); // dome up, axis along the runway
+      roofGeo.rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
       mg.addAt(roofGeo, roof, depthCenter, h, -s);
-      // door slab protrudes 15 cm from the wall (never coplanar)
       mg.box(0.3, h * 0.8, w * 0.8, '#7d8a96', depthCenter - sd * (d / 2), h * 0.4, -s);
     };
+    const tower = (s, t, h, r) => {
+      mg.addAt(new THREE.CylinderGeometry(r * 0.75, r, h, 8), '#e9e6de', t, h / 2, -s);
+      mg.addAt(new THREE.CylinderGeometry(r * 1.6, r * 1.25, h * 0.14, 8), '#4e86b8', t, h + h * 0.07, -s);
+      mg.addAt(new THREE.CylinderGeometry(r * 1.8, r * 1.8, h * 0.025, 8), '#d6d2c8', t, h * 1.152, -s);
+      mg.addAt(new THREE.CylinderGeometry(0.15, 0.15, 4, 5), '#888', t, h * 1.165 + 2, -s);
+    };
+    const jets = []; // [s, t, yaw] for parked airliners
+    const ap = this.apron;
+    const half = ap.s1;
 
-    if (this.size === 'large') {
-      // terminal
-      const tc = away(26);
-      mg.box(24, 11, 150, '#eef0ec', tc, 5.5, 0);
-      mg.box(24.6, 2.6, 150.6, '#5d93c6', tc, 7.2, 0); // window band (wraps the building)
-      mg.box(25, 0.8, 151, '#c9ccc8', tc, 11.4, 0); // roof cap
-      // tower
-      const tw = { s: 120, t: away(55) };
-      mg.addAt(new THREE.CylinderGeometry(2.2, 2.8, 26, 8), '#e9e6de', tw.t, 13, -tw.s);
-      mg.addAt(new THREE.CylinderGeometry(4.2, 3.4, 4.5, 8), '#4e86b8', tw.t, 28.25, -tw.s);
-      mg.addAt(new THREE.CylinderGeometry(4.8, 4.8, 0.8, 8), '#d6d2c8', tw.t, 30.9, -tw.s);
-      mg.addAt(new THREE.CylinderGeometry(0.15, 0.15, 4, 5), '#888', tw.t, 33.3, -tw.s);
-      for (const s of [-210, -160, 170, 220]) hangar(s, away(30), 40, 36, 13, '#d8dde2', '#9fb3c4');
-      for (const s of [260, 285]) mg.addAt(new THREE.CylinderGeometry(6, 6, 9, 10), '#f2f2f2', away(20), 4.5, -s);
+    if (this.size === 'hub') {
+      // long terminal with glass band, piers reaching into the apron
+      const tl = half * 1.7;
+      mg.box(70, 22, tl, '#eceee9', away(40), 11, 0);
+      mg.box(70.6, 5, tl + 0.6, '#4f86b8', away(40), 13, 0);
+      mg.box(72, 1.2, tl + 2, '#c4c8c4', away(40), 22.6, 0);
+      const nP = Math.max(2, Math.floor((2 * half - 300) / 300) + 1);
+      for (let i = 0; i < nP; i++) {
+        const sp = -half + 150 + (i * (2 * half - 300)) / Math.max(1, nP - 1);
+        mg.box(150, 9, 18, '#e4e6e2', bt - sd * 75, 4.5, -sp);
+        mg.box(150.4, 2.4, 18.4, '#4f86b8', bt - sd * 75, 5.6, -sp);
+        for (const side2 of [-1, 1]) {
+          for (const dd of [38, 100]) jets.push([sp + side2 * 33, bt - sd * dd, side2 > 0 ? Math.PI : 0]);
+        }
+      }
+      tower(half + 30, away(60), 72, 5);
+      for (const s of [-half * 0.55, -half * 0.2, half * 0.3]) mg.box(55, 16, 90, '#b9b4aa', away(140), 8, -s); // parking garages
+      for (const s of [-half - 10, half - 120]) hangar(s, away(200), 90, 70, 28, '#d8dde2', '#8fa4b8');
+      for (const s of [half - 30, half - 60, half - 90]) mg.addAt(new THREE.CylinderGeometry(11, 11, 14, 12), '#f2f2f2', away(230), 7, -s);
+    } else if (this.size === 'large') {
+      const tl = half * 1.1;
+      mg.box(40, 15, tl, '#eef0ec', away(24), 7.5, -half * 0.1);
+      mg.box(40.6, 3.6, tl + 0.6, '#5d93c6', away(24), 9.5, -half * 0.1);
+      mg.box(41, 0.9, tl + 1, '#c9ccc8', away(24), 15.45, -half * 0.1);
+      for (let s = -half * 0.1 - tl / 2 + 30; s < -half * 0.1 + tl / 2 - 20; s += 46) jets.push([s, bt - sd * 26, -sd * Math.PI / 2]);
+      tower(half * 0.75, away(60), 45, 3.4);
+      for (const s of [half * 0.6, half * 0.85]) hangar(s, away(40), 50, 44, 18, '#d8dde2', '#9fb3c4');
+      mg.box(40, 12, 70, '#b9b4aa', away(100), 6, 0);
+      for (const s of [-half + 20, -half + 48]) mg.addAt(new THREE.CylinderGeometry(8, 8, 11, 10), '#f2f2f2', away(90), 5.5, -s);
     } else if (this.size === 'medium') {
       hangar(-80, away(20), 28, 24, 9, '#e6e1d6', '#b5705a');
       hangar(-40, away(20), 28, 24, 9, '#e6e1d6', '#b5705a');
       mg.box(14, 6, 34, '#f1ede2', away(12), 3, 40);
       mg.box(14.4, 1.6, 34.4, '#5d93c6', away(12), 3.8, 40);
       mg.box(15, 0.6, 35, '#b0675a', away(12), 6.3, 40);
-      mg.addAt(new THREE.CylinderGeometry(1.4, 1.8, 12, 8), '#ece8df', away(16), 6, 85);
-      mg.addAt(new THREE.CylinderGeometry(2.8, 2.4, 3, 8), '#4e86b8', away(16), 13.5, 85);
-      mg.addAt(new THREE.CylinderGeometry(3.2, 3.2, 0.6, 8), '#d6d2c8', away(16), 15.3, 85);
+      tower(85, away(16), 12, 1.8);
     } else {
       hangar(-30, away(16), 22, 20, 7, '#d9c9a8', '#7c9a6a');
       mg.box(8, 4, 10, '#efe7d6', away(8), 2, 25);
       mg.addAt(new THREE.ConeGeometry(7.5, 2.5, 4, 1), '#a45a4a', away(8), 5.25, 25, 0, Math.PI / 4, 0);
+    }
+    // parked airliners (one merged mesh)
+    const apronH = this.surface === 'grass' ? H_GRASS_RWY - 0.05 : H_APRON;
+    for (const [s, t, yaw] of jets) {
+      if (rand() < 0.2) continue;
+      addParkedJet(mg, rand, t, apronH, -s, yaw, rand() < 0.15 ? 1.35 : 1);
     }
     const struct = mg.mesh(lambert('#ffffff', { vertexColors: true }));
     struct.castShadow = true;
     struct.receiveShadow = true;
     g.add(struct);
 
-    // parked aircraft on the apron
+    // parked light aircraft
     if (parkedPlaneFactory) {
-      const n = this.size === 'large' ? 5 : this.size === 'medium' ? 3 : 1;
-      const apMid = (this.apron.t0 + this.apron.t1) / 2;
+      const n = big ? 3 : this.size === 'medium' ? 3 : 1;
+      const apMid = big ? bt - sd * (this.size === 'hub' ? 200 : 80) : (ap.t0 + ap.t1) / 2;
       for (let i = 0; i < n; i++) {
-        const s = this.apron.s0 + 30 + i * 26;
-        if (s > this.apron.s1 - 20) break;
+        const s = (big ? ap.s1 - 120 : ap.s0 + 30) + (big ? -i : i) * 26;
+        if (s > ap.s1 - 20) break;
         const p = parkedPlaneFactory(rand);
-        const apronH = this.surface === 'grass' ? H_GRASS_RWY - 0.05 : H_APRON;
-        p.position.set(apMid + sd * 15, apronH + 1.18, -s);
+        p.position.set(apMid + (big ? 0 : sd * 15), apronH + 1.18, -s);
         p.rotation.y = sd * Math.PI / 2 + (rand() - 0.5) * 0.3;
         g.add(p);
       }
@@ -404,6 +515,40 @@ export class Airport {
     this.sockPivot.rotation.y = -(toward - this.hdgRad) + flutter;
     this.sockPivot.rotation.x = -(1 - Math.min(1, windSpeed / 13)) * 1.25;
   }
+}
+
+const LIVERIES = [['#1d3f7a', '#f2b632'], ['#c8102e', '#ffffff'], ['#0a6e4f', '#e9e9e9'], ['#14316b', '#d6001c'], ['#ef7d00', '#22313f'], ['#5b2a86', '#f0c419']];
+
+/** low-poly parked airliner added to a merger (nose toward -z before yaw) */
+function addParkedJet(mg, rand, x, y, z, yaw, k) {
+  const [tail, accent] = LIVERIES[Math.floor(rand() * LIVERIES.length)];
+  const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(k, k, k));
+  const put = (geo, color, px, py, pz, rx = 0, ry = 0, rz = 0) => {
+    geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    mg.add(geo, color, m);
+  };
+  const R = 1.98, cy = 3.2;
+  put(new THREE.CylinderGeometry(R, R, 26, 12), '#f4f5f6', 0, cy, -1, Math.PI / 2);
+  put(new THREE.CylinderGeometry(R, 0.45, 5.5, 12), '#f4f5f6', 0, cy + 0.25, -16.75, -Math.PI / 2); // nose
+  put(new THREE.CylinderGeometry(0.6, R, 9, 12), '#f4f5f6', 0, cy + 0.6, 16.5, -Math.PI / 2 + 0.08); // tail cone
+  put(new THREE.BoxGeometry(1.6, 0.55, 1.2), '#1c232b', 0, cy + 1.05, -16.0, 0.35); // cockpit windows
+  for (const sgn of [-1, 1]) {
+    put(new THREE.BoxGeometry(0.2, 0.42, 21), '#27303a', sgn * (R - 0.04), cy + 0.45, -2); // window band
+    put(new THREE.BoxGeometry(0.2, 0.22, 24), accent, sgn * (R - 0.1), cy - 0.35, -1.5); // cheat line
+  }
+  // wings (swept boxes)
+  for (const sgn of [-1, 1]) {
+    put(new THREE.BoxGeometry(15.5, 0.35, 4.2), '#d9dde1', sgn * 8.6, cy - 1.0, 0.6, 0, -sgn * 0.42, sgn * 0.08);
+    put(new THREE.BoxGeometry(0.25, 2.2, 1.6), tail, sgn * 16.2, cy + 0.3, 4.6, 0, 0, sgn * 0.15); // winglet
+    put(new THREE.CylinderGeometry(1.05, 0.9, 4.2, 10), '#c9cdd2', sgn * 5.6, cy - 2.3, -3.2, Math.PI / 2);
+    put(new THREE.CylinderGeometry(0.75, 0.75, 0.2, 10), '#2a2f35', sgn * 5.6, cy - 2.3, -5.35, Math.PI / 2);
+    put(new THREE.BoxGeometry(6.2, 0.22, 2.4), '#d9dde1', sgn * 3.5, cy + 0.9, 17.8, 0, -sgn * 0.5, 0);
+    put(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 8), '#222', sgn * 2.5, 0.28, 1.2, 0, 0, Math.PI / 2);
+  }
+  put(new THREE.BoxGeometry(0.35, 6.2, 4.4), tail, 0, cy + 4.2, 17.2, -0.5, 0, 0); // fin
+  put(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 8), '#222', 0, 0.22, -11.5, 0, 0, Math.PI / 2);
+  put(new THREE.BoxGeometry(0.2, 1.2, 0.2), '#888', 0, 0.8, -11.5);
+  for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2);
 }
 
 export function createAirports(terrain) {

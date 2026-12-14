@@ -77,7 +77,7 @@ export class Sky {
     scene.add(this.sun);
     scene.add(this.sun.target);
     this.sunDir = new THREE.Vector3();
-    scene.fog = new THREE.Fog('#cbe5f6', 2500, 26000);
+    scene.fog = new THREE.Fog('#cbe5f6', 4000, 42000);
     this.preset = null;
   }
 
@@ -96,8 +96,8 @@ export class Sky {
     this.hemi.groundColor.set(p.hemiGround);
     this.hemi.intensity = p.hemiI;
     this.scene.fog.color.set(p.horizon);
-    this.scene.fog.near = 2500 * visibility;
-    this.scene.fog.far = 26000 * visibility;
+    this.scene.fog.near = 4000 * visibility;
+    this.scene.fog.far = 42000 * visibility;
   }
 
   setShadows(enabled, size = 2048) {

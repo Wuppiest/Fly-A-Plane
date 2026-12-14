@@ -7,173 +7,34 @@
 // (factor k), so windows, panel and seats line up for every size.
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { paintByNormal } from '../util/geo.js';
 import { add, box, beam, mat, vcMat, surface, hinged, PROFILE_WEDGE, wheel } from './modelkit.js';
 import { buildPilot } from './exterior.js';
+import { makeProfile, shellGeometry, capGeometry, hullTextures, liningHalfWidth, liningTop, LINING_SCALE } from './airlinerHull.js';
 
 const D = Math.PI / 180;
 
-// ---------------------------------------------------------------- ring profile
-// half profile angles from the top (right side), mirrored for the left.
-// Fine steps in the upper half give clean window edges.
-const ANG = [0, 4, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 125, 150, 180].map((a) => a * D);
-const mirror = (A) => A.concat(A.slice(1, -1).reverse().map((a) => 2 * Math.PI - a));
-const RING = mirror(ANG);
-// a station may carry its own angle list (st[4]): window edges pinned to ring vertices
-const ringPts = ([z, rx, ry, y0, A], k = 1) => (A ? mirror(A) : RING).map((a) => new THREE.Vector3(Math.sin(a) * rx * k, y0 + Math.cos(a) * ry * k, z));
-const FIXED = [0, 1, 11, 12, 13, 14]; // top (centre post) and lower half keep their angles
-/** angle list with some vertices moved to given angles, the rest spread evenly between */
-function pinnedAngles(pins) {
-  const A = ANG.slice();
-  const anchors = new Map(FIXED.map((i) => [i, ANG[i]]));
-  for (const [i, a] of Object.entries(pins)) anchors.set(+i, a);
-  const idx = [...anchors.keys()].sort((a, b) => a - b);
-  for (let n = 0; n < idx.length - 1; n++) {
-    const i0 = idx[n], i1 = idx[n + 1], a0 = anchors.get(i0), a1 = anchors.get(i1);
-    for (let i = i0; i <= i1; i++) A[i] = a0 + ((a1 - a0) * (i - i0)) / (i1 - i0);
-  }
-  return A;
+// ---------------------------------------------------------------- frames
+// The cockpit is built in "base units" (A320 sized, captain's eye at EB) in a
+// group scaled by cockpit.k and moved so that EB lands on the type's eye.
+const EB = [-0.55, 0.92, -12.9];
+function cockpitOf(T) {
+  const C = T.cockpit, k = C.k;
+  const eye = [EB[0] * k, C.y, C.z];
+  return { k, eye, off: [0, C.y - EB[1] * k, C.z - EB[2] * k] };
 }
-
-// base (A320-sized) nose: z, half width, half height, centre height.
-// Low nose crown: the windscreen slopes steeply (good view over the nose).
-const NOSE_COCKPIT = [
-  [-15.6, 0.04, 0.04, -0.66], [-15.25, 0.62, 0.45, -0.62], [-14.6, 1.18, 0.8, -0.55], [-13.6, 1.62, 1.62, -0.15],
-  [-12.2, 1.92, 1.98, -0.04], [-11.6, 1.95, 2.03, -0.02], [-10.5, 1.98, 2.07, 0],
-];
-// round nose without windows (747 lower deck)
-const NOSE_ROUND = [
-  [-15.6, 0.04, 0.04, -0.45], [-15.25, 0.8, 0.75, -0.38], [-14.6, 1.35, 1.35, -0.25], [-13.6, 1.72, 1.8, -0.12],
-  [-12.2, 1.93, 2.02, -0.03], [-11.6, 1.96, 2.05, -0.01], [-10.5, 1.98, 2.07, 0],
-];
-// extra rings in the cockpit so window and pillar edges fall on ring lines
-const NOSE_Z = [-15.6, -15.25, -14.6, -14.35, -14.1, -13.85, -13.66, -13.52, -13.2, -12.9, -12.76, -12.64, -12.2, -11.75, -11.6, -10.5];
-const TAIL_BASE = [[12.5, 1.72, 1.78, 0.28], [16.5, 1.12, 1.15, 0.8], [20.2, 0.5, 0.48, 1.3], [21.6, 0.18, 0.18, 1.42]];
-function interp(anchors, z) {
-  for (let i = 0; i < anchors.length - 1; i++) {
-    const a = anchors[i], b = anchors[i + 1];
-    if (z >= a[0] - 1e-6 && z <= b[0] + 1e-6) {
-      const f = (z - a[0]) / (b[0] - a[0]);
-      return [z, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f];
-    }
-  }
-  return anchors[anchors.length - 1];
-}
-// window edges (base units): windscreen bottom, side window bottom / top
-const WS_Y = 0.3, SW_Y0 = 0.38, SW_Y1 = 1.22;
-const pinAngle = (y, y0, ry, lo, hi) => {
-  const c = (y - y0) / ry;
-  if (c >= 1 || c <= -1) return null;
-  return Math.min(hi, Math.max(lo, Math.acos(c)));
-};
-function noseStations(anchors) {
-  return NOSE_Z.map((z) => {
-    const st = interp(anchors, z);
-    if (anchors !== NOSE_COCKPIT) return st;
-    const [, , ry, y0] = st;
-    let pins = null;
-    if (z > -14.5 && z < -13.6) {
-      const a = pinAngle(WS_Y, y0, ry, 15 * D, 95 * D);
-      if (a) pins = { 8: a };
-    } else if (z > -13.6 && z < -11.7) {
-      const a5 = pinAngle(SW_Y1, y0, ry, 15 * D, 60 * D), a9 = pinAngle(SW_Y0, y0, ry, 65 * D, 95 * D);
-      if (a5 && a9) pins = { 5: a5, 9: a9 };
-    }
-    return pins ? [...st, pinnedAngles(pins)] : st;
-  });
-}
-
-/** cockpit window openings, in base nose units (face centroid) */
-function cockpitWindow(b) {
-  if (b.z > -14.55 && b.z < -13.66) return b.y > WS_Y && Math.abs(b.x) > 0.07; // windscreen (centre post)
-  if (b.z > -13.52 && b.z < -11.75) return b.y > SW_Y0 && b.y < SW_Y1 && Math.abs(b.z + 12.7) > 0.06; // side windows
-  return false;
-}
-
-/**
- * Shell from station rings. colour(centroid, j) -> colour or null (face left
- * out). The centroid is taken on the unscaled rings, so a slightly smaller
- * inner lining (scale < 1) leaves out exactly the same faces.
- */
-function shell(stations, colour, { inward = false, scale = 1, capStart = false, capEnd = false, capColour = '#888' } = {}) {
-  const pos = [], col = [];
-  const c = new THREE.Color();
-  const push = (pts, colr) => {
-    for (const p of pts) pos.push(p.x, p.y, p.z);
-    c.set(colr);
-    for (let m = 0; m < pts.length; m++) col.push(c.r, c.g, c.b);
-  };
-  const rings = stations.map((s) => ringPts(s, scale));
-  const base = stations.map((s) => ringPts(s, 1));
-  const n = RING.length;
-  const cen = new THREE.Vector3();
-  for (let i = 0; i < rings.length - 1; i++) {
-    const r0 = rings[i], r1 = rings[i + 1];
-    for (let j = 0; j < n; j++) {
-      const k = (j + 1) % n;
-      cen.copy(base[i][j]).add(base[i][k]).add(base[i + 1][j]).add(base[i + 1][k]).multiplyScalar(0.25);
-      const colr = colour(cen, j);
-      if (!colr) continue;
-      // outward winding (inside: reversed)
-      if (inward) push([r0[j], r1[k], r1[j], r0[j], r0[k], r1[k]], colr);
-      else push([r0[j], r1[j], r1[k], r0[j], r1[k], r0[k]], colr);
-    }
-  }
-  const cap = (r, z0, plusZ) => {
-    const ctr = new THREE.Vector3(0, r.reduce((s, p) => s + p.y, 0) / r.length, z0);
-    for (let j = 0; j < n; j++) {
-      const k = (j + 1) % n;
-      push(plusZ ? [ctr, r[k], r[j]] : [ctr, r[j], r[k]], capColour);
-    }
-  };
-  if (capStart) cap(rings[0], stations[0][0], inward);
-  if (capEnd) cap(rings[rings.length - 1], stations[stations.length - 1][0], !inward);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** x of the (faceted) hull surface at height y on the right side, and the facet tilt */
-function surfAt([, rx, ry, y0], y) {
-  for (let i = 0; i < ANG.length - 1; i++) {
-    const ya = y0 + Math.cos(ANG[i]) * ry, yb = y0 + Math.cos(ANG[i + 1]) * ry;
-    if (y <= ya && y >= yb) {
-      const xa = Math.sin(ANG[i]) * rx, xb = Math.sin(ANG[i + 1]) * rx;
-      const f = (ya - y) / (ya - yb);
-      return { x: xa + (xb - xa) * f, tilt: Math.atan2(xb - xa, ya - yb) };
-    }
-  }
-  return { x: 0, tilt: 0 };
-}
-
-/** nose placement: model = k * base + (0, y, off) */
-const noseOff = (H) => H.tipZ + 15.6 * H.k;
-const toModel = (H, p) => [p[0] * H.k, p[1] * H.k + (H.y || 0), p[2] * H.k + noseOff(H)];
-
-/** fuselage stations of a hull config */
-function hullStations(H) {
-  const k = H.k, off = noseOff(H), y = H.y || 0;
-  const st = noseStations(H.nose === 'round' ? NOSE_ROUND : NOSE_COCKPIT).map(([z, rx, ry, y0, A]) => [k * z + off, k * rx, k * ry, k * y0 + y, A]);
-  const zc0 = st[st.length - 1][0];
-  const cuts = [...new Set(H.cuts || [])].filter((z) => z > zc0 + 0.05 && z < H.cylEnd - 0.05).sort((a, b) => a - b);
-  for (const z of cuts) st.push([z, k * 1.98, k * 2.07, y]);
-  if (H.taper) {
-    for (const s of H.taper) st.push(s); // custom end (747 hump sinks into the main deck)
-  } else {
-    st.push([H.cylEnd, k * 1.98, k * 2.07, y]);
-    const ts = H.tailStretch || 1;
-    for (const [z, rx, ry, y0] of TAIL_BASE) st.push([H.cylEnd + (z - 9.0) * k * ts, k * rx, k * ry, k * y0 + y]);
-  }
-  return st;
+/** stations of the shell between z0 and z1, about every step metres, plus extra z values */
+function stations(z0, z1, step, extra = []) {
+  const n = Math.max(1, Math.ceil((z1 - z0) / step));
+  const zs = [];
+  for (let i = 0; i <= n; i++) zs.push(z0 + ((z1 - z0) * i) / n);
+  for (const z of extra) if (z > z0 + 0.05 && z < z1 - 0.05) zs.push(z);
+  return [...new Set(zs)].sort((a, b) => a - b);
 }
 
 /** the eye point of a type (captain's seat) */
 export function airlinerEye(T) {
-  const H = T.cockpitHull === 'hump' ? T.hump : T.hull;
-  return toModel(H, [-0.55, 0.92, -12.9]);
+  return cockpitOf(T).eye;
 }
 
 // ---------------------------------------------------------------- model
@@ -186,37 +47,24 @@ export function buildAirliner(T, { interior = false } = {}) {
     fan: '#24272b', metal: '#c2c7cc', tire: '#1d1d1d', gear: '#d9dcdf', inlet: '#8d939a',
   };
 
-  // ---------------- fuselage (+ hump), windows, doors ----------------
-  const paintHull = (H, withCockpit) => {
-    const st = hullStations(H);
-    const ry = H.k * 2.07, y = H.y || 0, off = noseOff(H);
-    const b = new THREE.Vector3();
-    const geo = shell(st, (c) => {
-      if (withCockpit) {
-        b.set(c.x / H.k, (c.y - y) / H.k, (c.z - off) / H.k);
-        if (cockpitWindow(b)) return C.window;
-      }
-      for (const d of H.doors || []) {
-        if (c.z > d.z0 && c.z < d.z1 && c.y > d.y0 && c.y < d.y1 && Math.abs(c.x) > H.k * 0.8) return C.door;
-      }
-      if (H.cheat && Math.abs(c.x) > H.k * 1.2 && c.y > H.cheat[0] && c.y < H.cheat[1] && c.z > H.cheat[2] && c.z < H.cheat[3]) return L.cheat;
-      return c.y < y - ry * 0.5 ? C.belly : C.white;
-    }, { capEnd: true, capColour: C.grey });
-    add(root, geo, vcMat);
-    // passenger windows: small dark boxes standing proud of the skin facet
-    const geos = [];
-    const ring = [0, H.k * 1.98, H.k * 2.07, y];
-    for (const row of H.rows || []) {
-      const { x, tilt } = surfAt(ring, row.y);
-      for (let z = row.z0; z <= row.z1 + 1e-6; z += row.step) {
-        if ((row.skip || []).some(([a, bb]) => z > a && z < bb)) continue;
-        for (const s of [-1, 1]) geos.push(new THREE.BoxGeometry(0.06, row.h, row.w).rotateZ(s * tilt).translate(s * (x + 0.004), row.y, z));
-      }
-    }
-    if (geos.length) add(root, mergeGeometries(geos), C.window);
-  };
-  paintHull(T.hull, T.cockpitHull !== 'hump');
-  if (T.hump) paintHull(T.hump, T.cockpitHull === 'hump');
+  // ---------------- fuselage: textured shell ----------------
+  const prof = makeProfile(T.hull);
+  const cockpit = cockpitOf(T);
+  const split = cockpit.eye[2] + 1.6 * cockpit.k; // nose texture (cockpit windows) ends here
+  const tex = hullTextures(T, prof, cockpit, split, interior);
+  const kx = prof.kx;
+  const humpZ = T.hull.hump ? stations(prof.hz0, prof.hz1, 1.2 * kx) : [];
+  const zsNose = stations(prof.zTip, split, 0.2 * kx);
+  const zsBody = [...new Set([
+    ...stations(split, Math.max(split + 0.1, prof.zNoseEnd), 0.2 * kx),
+    ...humpZ.filter((z) => z > split), prof.cylEnd,
+    ...stations(prof.cylEnd, prof.zEnd, 0.9 * kx),
+  ])].sort((a, b) => a - b);
+  const skin = (map) => new THREE.MeshLambertMaterial({ map, flatShading: true });
+  add(root, shellGeometry(prof, zsNose, prof.zTip, split), skin(tex.nose));
+  add(root, shellGeometry(prof, zsBody, split, prof.zEnd), skin(tex.body));
+  add(root, capGeometry(prof, prof.zEnd, 1, true), C.grey);
+  parts.profile = prof;
 
   // ---------------- wings ----------------
   const W = T.wing;
@@ -380,7 +228,7 @@ export function buildAirliner(T, { interior = false } = {}) {
     else parts.gear.push({ group: g, retract: (k) => { g.rotation.z = -s * k * 1.5; } });
   }
 
-  if (interior) buildInterior(root, parts, T);
+  if (interior) buildInterior(root, parts, T, prof, cockpit, tex.lining);
 
   parts.animate = (fm, c) => {
     const sf = fm.surf;
@@ -416,54 +264,114 @@ export function buildAirliner(T, { interior = false } = {}) {
 }
 
 // ---------------------------------------------------------------- cockpit
-// built in base nose units inside a group scaled with the nose
-function buildInterior(root, parts, T) {
-  const C = {
-    interior: '#c8c4bb', interiorDark: '#6d6a64', panel: '#3a3f46', glare: '#23262b', seat: '#3c4656', floor: '#4b4d52',
-    dark: '#2b2f35', metal: '#c2c7cc',
+/**
+ * Closed block along z: at each sample z the cross-section is the rectangle
+ * [xl(z), xr(z)] x [bot(z), top(z)]. Faces are oriented outwards.
+ */
+function block(zs, xl, xr, bot, top) {
+  const pos = [];
+  const sec = zs.map((z) => [[xl(z), bot(z), z], [xr(z), bot(z), z], [xr(z), top(z), z], [xl(z), top(z), z]]);
+  const tri = (a, b, c, ctr) => {
+    const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], ab[0] * ac[1] - ab[1] * ac[0]];
+    const m = [(a[0] + b[0] + c[0]) / 3 - ctr[0], (a[1] + b[1] + c[1]) / 3 - ctr[1], (a[2] + b[2] + c[2]) / 3 - ctr[2]];
+    if (n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0) pos.push(...a, ...c, ...b); else pos.push(...a, ...b, ...c);
   };
-  const H = T.cockpitHull === 'hump' ? T.hump : T.hull;
+  const centre = (pts) => pts.reduce((c, p) => [c[0] + p[0] / pts.length, c[1] + p[1] / pts.length, c[2] + p[2] / pts.length], [0, 0, 0]);
+  for (let i = 0; i < zs.length - 1; i++) {
+    const A = sec[i], B = sec[i + 1], ctr = centre([...A, ...B]);
+    for (let e = 0; e < 4; e++) {
+      const f = (e + 1) % 4;
+      tri(A[e], B[e], B[f], ctr); tri(A[e], B[f], A[f], ctr);
+    }
+  }
+  for (const [S, other] of [[sec[0], sec[1]], [sec[sec.length - 1], sec[sec.length - 2]]]) {
+    const ctr = centre([...S, ...other]);
+    tri(S[0], S[1], S[2], ctr); tri(S[0], S[2], S[3], ctr);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+const range = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+
+// built in base units inside a group scaled with cockpit.k
+function buildInterior(root, parts, T, prof, cockpit, liningTex) {
+  const C = {
+    panel: '#3a3f46', glare: '#23262b', seat: '#3c4656', floor: '#4b4d52', console: '#454b53',
+    dark: '#2b2f35', metal: '#c2c7cc', wall: '#9d998f', door: '#7f7b73',
+  };
+  const { k, off } = cockpit;
+  // inner lining (model units): the skin's rings a little smaller, seen from
+  // inside, with the windows cut out of its texture (alpha test)
+  const zL0 = off[2] + -14.95 * k, zL1 = off[2] + -11.85 * k;
+  const zs = [];
+  for (let i = 0; i <= 24; i++) zs.push(zL0 + ((zL1 - zL0) * i) / 24);
+  const split = cockpit.eye[2] + 1.6 * k;
+  const lining = new THREE.Mesh(shellGeometry(prof, zs, prof.zTip, split, { scale: LINING_SCALE, inward: true }),
+    new THREE.MeshLambertMaterial({ map: liningTex, alphaTest: 0.5, flatShading: true }));
+  lining.name = 'lining';
+  root.add(lining);
+  add(root, capGeometry(prof, zL0, LINING_SCALE, true), C.wall); // front (behind the panel)
+  add(root, capGeometry(prof, zL1, LINING_SCALE, false), C.wall); // back wall, faces forward
+
   const cp = new THREE.Group();
   cp.name = 'cockpit';
   cp.userData.noBake = true;
-  cp.position.set(0, H.y || 0, noseOff(H));
-  cp.scale.setScalar(H.k);
+  cp.position.set(...off);
+  cp.scale.setScalar(k);
   root.add(cp);
-  // inner lining: the cockpit rings slightly smaller, facing inwards, with the
-  // window openings left out (the outer skin is invisible from inside)
-  const ST = noseStations(NOSE_COCKPIT).filter(([z]) => z >= -14.6 - 1e-6 && z <= -11.6 + 1e-6);
-  const lining = shell(ST, (c) => (cockpitWindow(c) ? null : c.y < 0.3 ? C.interiorDark : C.interior),
-    { inward: true, scale: 0.95, capStart: true, capEnd: true, capColour: C.interiorDark });
-  add(cp, lining, vcMat);
+  // room available inside the lining, in base units
+  const M = 0.02;
+  const sAt = (zb) => prof.at(zb * k + off[2]);
+  const hw = (yb, zb) => Math.max(0.05, liningHalfWidth(sAt(zb), yb * k + off[1]) / k - M);
+  const ceil = (xb, zb) => (liningTop(sAt(zb), xb * k) - off[1]) / k - M;
+  const hwMin = (yb, z0, z1) => Math.min(...range(z0, z1, 6).map((z) => hw(yb, z)));
+
   // floor
-  box(cp, 2.4, 0.06, 2.25, C.floor, 0, -0.42, -12.775);
-  // main instrument panel (screens are placed by the panel layout) and glareshield
-  box(cp, 2.1, 0.7, 0.06, C.panel, 0, 0.1, -13.75);
-  box(cp, 1.9, 0.07, 0.24, C.glare, 0, 0.485, -13.78);
-  // centre pedestal with thrust levers, flap lever, and side consoles
-  box(cp, 0.46, 0.39, 1.0, C.panel, 0, -0.195, -13.18);
+  const FY = -0.42;
+  add(cp, block(range(-13.95, -11.86, 8), (z) => -hw(FY, z), (z) => hw(FY, z), () => FY - 0.05, () => FY), C.floor);
+  // main instrument panel: vertical, face at z -13.70, fitted to the lining
+  {
+    const PZ = -13.75, y0 = -0.28, y1 = 0.58;
+    const ys = range(y0, y1, 12);
+    const shape = new THREE.Shape();
+    ys.forEach((y, i) => { const x = Math.min(1.7, hwMin(y, PZ, PZ + 0.05)); if (i) shape.lineTo(x, y); else shape.moveTo(x, y); });
+    for (let i = ys.length - 1; i >= 0; i--) shape.lineTo(-Math.min(1.7, hwMin(ys[i], PZ, PZ + 0.05)), ys[i]);
+    add(cp, new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false }).translate(0, 0, PZ), C.panel);
+  }
+  // glareshield: from the windscreen base back over the panel; rear face at z -13.68 carries the FCU
+  {
+    const z0 = -14.12, z1 = -13.68;
+    const top = (z) => 0.6 + ((z - z0) / (z1 - z0)) * 0.065;
+    const w = (z) => Math.min(1.15, hw(top(z), z));
+    add(cp, block(range(z0, z1, 6), (z) => -w(z), w, (z) => top(z) - 0.1, top), C.glare);
+  }
+  // centre pedestal with thrust levers, flap lever
+  add(cp, block([-13.70, -12.55], () => -0.23, () => 0.23, () => FY, (z) => (z < -13.3 ? 0.08 : 0.02)), C.panel);
   parts.thrustLevers = [];
   const nEng = T.engines.length;
   const lx = nEng === 4 ? [-0.12, -0.04, 0.04, 0.12] : [-0.06, 0.06];
   for (const dx of lx) {
     const t = new THREE.Group();
-    t.position.set(dx, 0.0, -13.38);
+    t.position.set(dx, 0.02, -13.12);
     cp.add(t);
     box(t, 0.03, 0.2, 0.03, C.dark, 0, 0.1, 0);
     box(t, nEng === 4 ? 0.06 : 0.07, 0.04, 0.06, '#d8d8d8', 0, 0.2, 0);
     parts.thrustLevers.push(t);
   }
   const fl = new THREE.Group();
-  fl.position.set(0.19, 0.0, -13.22);
-  fl.userData.z0 = -13.22;
+  fl.position.set(0.19, 0.02, -12.95);
+  fl.userData.z0 = -12.95;
   cp.add(fl);
   box(fl, 0.03, 0.08, 0.03, C.dark, 0, 0.04, 0);
   box(fl, 0.06, 0.03, 0.04, '#e8e8e8', 0, 0.09, 0);
   parts.flapLever = fl;
-  // gear lever on the centre panel
+  // gear lever on the centre panel, right of the lower display
   const gh = new THREE.Group();
-  gh.position.set(0.3, -0.05, -13.72);
-  gh.userData.y0 = -0.05;
+  gh.position.set(0.2, 0.17, -13.70);
+  gh.userData.y0 = 0.17;
   cp.add(gh);
   box(gh, 0.02, 0.02, 0.06, C.metal, 0, 0, 0.03);
   add(gh, new THREE.CylinderGeometry(0.025, 0.025, 0.02, 10).rotateX(Math.PI / 2), '#ececec', 0, 0, 0.07);
@@ -472,46 +380,59 @@ function buildInterior(root, parts, T) {
   parts.yokes = [];
   parts.pedals = [];
   for (const s of [-1, 1]) {
-    box(cp, 0.3, 0.45, 1.0, C.panel, s * 1.18, -0.15, -13.0);
+    // side console up to the wall
+    const CY = 0.06;
+    const outer = (z) => Math.max(0.98, hw(CY, z));
+    add(cp, block(range(-13.6, -12.1, 6), (z) => (s < 0 ? -outer(z) : 0.92), (z) => (s < 0 ? -0.92 : outer(z)), () => FY, () => CY), C.console);
     if (T.yoke) {
       // control column with a yoke (Boeing style)
       const column = new THREE.Group();
-      column.position.set(s * 0.55, -0.4, -13.42);
+      column.position.set(s * 0.55, FY, -13.45);
       cp.add(column);
-      beam(column, [0, 0, 0], [0, 0.42, -0.04], 0.05, 0.05, C.dark);
+      beam(column, [0, 0, 0], [0, 0.52, 0.04], 0.06, 0.06, C.dark);
       const wh = new THREE.Group();
-      wh.position.set(0, 0.44, -0.02);
+      wh.position.set(0, 0.55, 0.05);
       column.add(wh);
       box(wh, 0.3, 0.035, 0.035, C.dark, 0, 0, 0);
       for (const dx of [-0.15, 0.15]) box(wh, 0.035, 0.14, 0.035, C.dark, dx, 0.055, 0);
-      parts.yokes.push({ column, wheel: wh, z0: -13.42 });
+      parts.yokes.push({ column, wheel: wh, z0: -13.45 });
     } else {
       const st = new THREE.Group();
-      st.position.set(s * 1.12, 0.08, -13.15);
+      st.position.set(s * 1.0, CY, -13.15);
       cp.add(st);
       add(st, new THREE.CylinderGeometry(0.014, 0.02, 0.1, 8), C.dark, 0, 0.05, 0);
       box(st, 0.045, 0.11, 0.055, C.dark, 0, 0.14, -0.005, 0.2, 0, 0);
       parts.sticks.push(st);
     }
-    box(cp, 0.55, 0.12, 0.55, C.seat, s * 0.55, -0.1, -12.75);
-    box(cp, 0.55, 0.85, 0.12, C.seat, s * 0.55, 0.38, -12.42, -0.1, 0, 0);
-    box(cp, 0.3, 0.22, 0.1, C.seat, s * 0.55, 0.92, -12.36, -0.1, 0, 0);
+    // seat
+    box(cp, 0.52, 0.1, 0.52, C.seat, s * 0.55, 0.0, -12.72);
+    box(cp, 0.3, 0.42, 0.3, C.dark, s * 0.55, -0.26, -12.72);
+    box(cp, 0.52, 0.82, 0.12, C.seat, s * 0.55, 0.44, -12.42, -0.12, 0, 0);
+    box(cp, 0.3, 0.2, 0.1, C.seat, s * 0.55, 0.96, -12.34, -0.12, 0, 0);
+    for (const dx of [-0.29, 0.29]) box(cp, 0.06, 0.06, 0.4, C.seat, s * 0.55 + dx, 0.2, -12.7);
     for (const [dx, side] of [[-0.13, -1], [0.13, 1]]) {
       const pg = new THREE.Group();
-      pg.position.set(s * 0.55 + dx, -0.3, -13.5);
+      pg.position.set(s * 0.55 + dx, -0.3, -13.55);
       cp.add(pg);
       box(pg, 0.09, 0.16, 0.025, C.metal, 0, 0, 0, -0.4, 0, 0);
-      parts.pedals.push({ group: pg, side, z0: -13.5 });
+      parts.pedals.push({ group: pg, side, z0: -13.55 });
     }
   }
-  // overhead panel
-  box(cp, 1.1, 0.06, 1.0, C.panel, 0, 1.47, -12.75, 0.12, 0, 0);
-  // first officer in the right seat (pilot figure in base units, scaled with the cockpit)
+  // overhead panel under the ceiling
+  {
+    const top = (z) => Math.min(ceil(0.52, z), 1.9);
+    add(cp, block(range(-13.45, -12.3, 5), () => -0.5, () => 0.5, (z) => top(z) - 0.12, top), C.panel);
+    for (let i = 0; i < 5; i++) box(cp, 0.85, 0.01, 0.02, C.dark, 0, ceil(0.52, -13.3 + i * 0.22) - 0.125, -13.3 + i * 0.22);
+  }
+  // cockpit door in the back wall
+  box(cp, 0.75, 1.75, 0.04, C.door, 0, FY + 0.875, -11.87);
+  // first officer in the right seat
   const fo = buildPilot({ eye: [0.55, 0.92, -12.9], pilot: { suit: '#24324a', helmet: '#4a3424' } });
   fo.visible = true;
   cp.add(fo);
   parts.firstOfficer = fo;
   parts.cockpit = cp;
+  parts.lining = lining;
 }
 
 // ---------------------------------------------------------------- spec helpers
@@ -524,32 +445,37 @@ export function airlinerGeometrySpec(T, g) {
   const mainPos = (sgn) => [avg(mainsOf(sgn), (m) => m.x), groundY, avg(mainsOf(sgn), (m) => m.z)];
   const W = T.wing, span = W.tip.s;
   const tipY = W.y + (span - W.root.s) * Math.tan(W.dihedral * D);
-  const H = T.hull, k = H.k, ts = H.tailStretch || 1;
-  const tailZ = (zb) => H.cylEnd + (zb - 9.0) * k * ts;
-  const bellyY = (H.y || 0) - k * 2.07;
+  const P = makeProfile(T.hull);
+  const bottom = (z) => { const s = P.at(z); return s.y0 - s.ry; };
+  const crown = (z) => { const s = P.at(z); return s.b ? Math.max(s.y0 + s.ry, s.b.y0 + s.b.ry) : s.y0 + s.ry; };
+  const len = P.zEnd - P.zTip, tl = P.zEnd - P.cylEnd;
+  const zMid = P.zTip + 0.4 * len;
   const eng = T.engines;
+  const zNose = P.zTip + 0.03 * len;
   const pts = [
-    { pos: toModel(H, [0, -1.2, -14.9]), label: 'Nase hat den Boden berührt' },
+    { pos: [0, bottom(zNose), zNose], label: 'Nase hat den Boden berührt' },
     { pos: [-span, tipY, W.tip.le + 1], label: 'Linke Flügelspitze hat den Boden berührt' },
     { pos: [span, tipY, W.tip.le + 1], label: 'Rechte Flügelspitze hat den Boden berührt' },
     ...eng.map((e) => ({ pos: [e.x, e.y - e.r, e.z], label: `${e.x < 0 ? 'Linkes' : 'Rechtes'} Triebwerk hat den Boden berührt` })),
     { pos: [-T.hstab.tip.s, T.hstab.y, T.hstab.tip.le], label: 'Höhenleitwerk hat den Boden berührt' },
     { pos: [T.hstab.tip.s, T.hstab.y, T.hstab.tip.le], label: 'Höhenleitwerk hat den Boden berührt' },
-    { pos: [0, k * (0.28 - 1.78) + (H.y || 0), tailZ(12.5)], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
-    { pos: [0, k * (0.8 - 1.15) + (H.y || 0), tailZ(16.5)], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
-    { pos: [0, bellyY, H.tipZ + 0.4 * (H.cylEnd - H.tipZ)], label: 'Bauchlandung – Fahrwerk eingefahren?' },
+    { pos: [0, bottom(P.cylEnd + 0.28 * tl), P.cylEnd + 0.28 * tl], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
+    { pos: [0, bottom(P.cylEnd + 0.6 * tl), P.cylEnd + 0.6 * tl], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
+    { pos: [0, bottom(zMid), zMid], label: 'Bauchlandung – Fahrwerk eingefahren?' },
     { pos: [0, T.fairing.y - T.fairing.h / 2, T.fairing.z], label: 'Bauchlandung – Fahrwerk eingefahren?' },
-    { pos: [0, bellyY, H.cylEnd - 2], label: 'Bauchlandung – Fahrwerk eingefahren?' },
-    { pos: [0, (T.hump ? T.hump.y + T.hump.k * 2.07 : k * 2.07), H.tipZ + 0.45 * (H.cylEnd - H.tipZ)], label: 'Überschlagen' },
+    { pos: [0, bottom(P.cylEnd - 2), P.cylEnd - 2], label: 'Bauchlandung – Fahrwerk eingefahren?' },
+    { pos: [0, crown(P.zTip + 0.3 * len), P.zTip + 0.3 * len], label: 'Überschlagen' },
     { pos: [0, T.fin.y + T.fin.tip.h, T.fin.tip.le + 1], label: 'Überschlagen' },
   ];
+  const tailS = P.at(P.zEnd);
   return {
     eye: airlinerEye(T),
+    lookPitch: -11 * D,
     lights: {
       left: [-span - 0.08, tipY + 0.05, W.tip.le + (W.tip.te - W.tip.le) * 0.5],
       right: [span + 0.08, tipY + 0.05, W.tip.le + (W.tip.te - W.tip.le) * 0.5],
-      tail: [0, k * 1.42 + (H.y || 0), tailZ(21.6) + 0.06],
-      beacon: [0, (T.hump ? T.hump.y + T.hump.k * 2.07 : k * 2.07) + 0.05, -2.0],
+      tail: [0, tailS.y0, P.zEnd + 0.06],
+      beacon: [0, crown(-2.0) + 0.05, -2.0],
     },
     gear: {
       retractable: true, transitSec: g.transitSec || 10, maxImpact: g.maxImpact || 3.8, maxCompression: 0.45,
