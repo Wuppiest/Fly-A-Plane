@@ -5,6 +5,8 @@ import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
 import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
 import { RAPTOR } from './aircraft/raptor.js';
 import { A320 } from './aircraft/a320.js';
+import { A380 } from './aircraft/a380.js';
+import { B747 } from './aircraft/b747.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
@@ -20,6 +22,8 @@ export const AIRCRAFT = [
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
   { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },
   { id: 'a320', name: 'Airbus A320neo', spec: A320, available: true, info: 'Verkehrsflugzeug · 2 Triebwerke · Fly-by-Wire' },
+  { id: 'b747', name: 'Boeing 747-400', spec: B747, available: true, info: 'Jumbo-Jet · 4 Triebwerke · Oberdeck' },
+  { id: 'a380', name: 'Airbus A380', spec: A380, available: true, info: 'Doppelstock-Riese · 4 Triebwerke' },
 ];
 
 const QUALITY = {

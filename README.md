@@ -47,6 +47,13 @@ npm run build   # erzeugt dist/game.js
   Sidesticks, Schubhebel und Kopilot. Start bei ca. 145–160 kt (Klappen ABHEBEN,
   Nase nicht über ~11°, sonst Tailstrike), Anflug ca. 140 kt mit LANDEN und Fahrwerk,
   am besten an der langen Piste von Sonnenfeld (SFI)
+- **Boeing 747-400** (inspiriert): Jumbo-Jet mit Oberdeck-Buckel, vier Triebwerken,
+  Steuerhörnern statt Sidesticks und vier Fahrwerksbeinen. Die Flughilfe begrenzt die
+  Schräglage auf 60°. Abheben bei ca. 160 kt nach rund 1500 m, nur in Sonnenfeld (SFI).
+- **Airbus A380** (inspiriert): Doppelstock-Riese mit 80 m Spannweite, vier Triebwerken,
+  Vierrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
+  nach rund 1500 m, nur in Sonnenfeld (SFI). Bei beiden Großraumjets: Anflug mit
+  ca. 35–45 % Schub, abfangen ab etwa 40–50 ft.
 - **Insel-Welt** (32 × 32 km) mit Bergen, Wäldern, Feldern, Dörfern, Windrädern, Leuchtturm,
   Booten und 5 Flughäfen (Asphalt- und Graspisten)
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
@@ -62,7 +69,7 @@ npm run build   # erzeugt dist/game.js
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
-| G | Fahrwerk ein-/ausfahren (F-22, A320; Cessna und Cub fest) |
+| G | Fahrwerk ein-/ausfahren (F-22, A320, 747, A380; Cessna und Cub fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |

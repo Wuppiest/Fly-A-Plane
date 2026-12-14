@@ -162,6 +162,8 @@ function planeIcon(id) {
     baron: '<path d="M6 30h52M18 26v8M46 26v8M32 18v32M24 50h16" />',
     jet: '<path d="M32 8v44M12 36l20-10 20 10M24 52h16" />',
     a320: '<path d="M32 6c3 0 4 3 4 7v13l18 10v5l-18-5v12l7 5v4l-11-3-11 3v-4l7-5V36l-18 5v-5l18-10V13c0-4 1-7 4-7z" />',
+    b747: '<path d="M32 4c3 0 4 4 4 8v12l20 12v5l-20-6v13l7 5v4l-11-3-11 3v-4l7-5V35l-20 6v-5l20-12V12c0-4 1-8 4-8zM16 32v6M48 32v6" />',
+    a380: '<path d="M32 4c4 0 5 4 5 8v12l21 13v5l-21-6v12l8 6v4l-13-3-13 3v-4l8-6V36l-21 6v-5l21-13V12c0-4 1-8 5-8zM14 34v6M50 34v6" />',
     f22: '<path d="M32 6l5 14 15 16v6l-15-3-2 9 7 5v4H22v-4l7-5-2-9-15 3v-6l15-16z" />',
   };
   return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${shapes[id] || shapes.c172}</svg>`;
