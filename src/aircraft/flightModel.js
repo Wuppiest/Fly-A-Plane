@@ -2,6 +2,7 @@
 // Body frame: +X right wing, +Y up, -Z forward (nose).
 // omega (body rates): x = pitch-up, y = yaw-left, z = roll-left (right-hand rule).
 import * as THREE from 'three';
+import { Autopilot } from './autopilot.js';
 import { clamp, smoothstep } from '../util/noise.js';
 
 const G = 9.81;
@@ -75,6 +76,7 @@ export class FlightModel {
     this.crashed = false;
     this.crashReason = '';
     this.events = []; // touchdown, crash, ... consumed by the game
+    this.ap = new Autopilot(this);
     this.state = {
       ias: 0, tas: 0, gs: 0, alpha: 0, beta: 0, altFt: 0, aglFt: 0, vsFpm: 0, vsLag: 0,
       pitch: 0, roll: 0, hdg: 0, track: 0, turnRate: 0, ball: 0, onGround: true, stall: false,
@@ -89,6 +91,7 @@ export class FlightModel {
   reset({ x, z, y, headingDeg, speed = 0, onGround = true, flapIndex = 0, throttle = 0, pitchDeg = 0, gearUp = false }) {
     this.speedbrake = false;
     this.spoilers = 0;
+    if (this.ap) this.ap.reset();
     this.crashed = false;
     this.crashReason = '';
     this.events.length = 0;
@@ -170,6 +173,8 @@ export class FlightModel {
     const sp = this.spec, A = sp.aero, c = this.controls;
     const q = this.quat;
     _qInv.copy(q).invert();
+    this.ap.update(dt);
+    const apOn = this.ap.on && !this.state.onGround;
 
     // ---------- systems ----------
     const flapTarget = sp.flaps.positions[this.flapIndex];
@@ -298,7 +303,7 @@ export class FlightModel {
     _Fb.z -= thrust;
 
     // moments (standard sign: roll right, pitch up, yaw right)
-    const assist = this.assist && !this.state.onGround;
+    const assist = (this.assist || apOn) && !this.state.onGround;
     // fly-by-wire (fighters, with the assist on): the stick commands pitch
     // and roll rates, the computer moves the surfaces and keeps g and AoA in limits
     const F = assist && sp.fbw ? sp.fbw : null;
@@ -351,6 +356,15 @@ export class FlightModel {
         const ff = (-A.Clp * b) / (2 * Math.max(V, 20) * A.Clda);
         ailIn = clamp((pCmd + 1.5 * (pCmd - p)) * ff, -1, 1);
       } else if (this._bankHold !== null) levelRoll = clamp(-A.assistBankHold * (bank - this._bankHold), -0.01, 0.01);
+      // autopilot: fly the commanded bank with a roll-rate loop (any aircraft)
+      if (apOn && this.ap.bankTgt !== null) {
+        let e = this.ap.bankTgt - bank;
+        const pCmd = clamp(e * 0.8, -this.ap.prof.rollRate, this.ap.prof.rollRate);
+        const ff = (-A.Clp * b) / (2 * Math.max(V, 20) * A.Clda);
+        ailIn = clamp((pCmd + 1.5 * (pCmd - p)) * ff, -1, 1);
+        levelRoll = 0;
+        this._bankHold = null;
+      }
       // pitch hold with automatic trim: as soon as W/S are released, hold
       // the current flight path (near level -> exactly
       // level). Kills the phugoid, so the nose no longer rears up or
@@ -377,6 +391,7 @@ export class FlightModel {
         if (!F) this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : clamp(g, -15 * RAD, 8 * RAD);
         else if (Math.abs(g) < 30 * RAD) this._gammaHold = Math.abs(g) < 1.2 * RAD ? 0 : g;
       }
+      if (apOn && this.ap.gammaTgt !== null && !stick) this._gammaHold = this.ap.gammaTgt;
       let qCmd = null;
       if (F && stick) {
         const vv = Math.max(V, 30);
@@ -391,7 +406,8 @@ export class FlightModel {
         // (with climb power it only gives way down to level flight)
         const floor = c.throttle > 0.7 ? Math.min(this._gammaHold, 0) : -20 * RAD;
         const tgt = Math.max(floor, this._gammaHold - Math.max(0, vMin - V) * 0.06);
-        qCmd = F ? clamp((tgt - gamma) * 0.8, -6 * RAD, 6 * RAD) : clamp((tgt - gamma) * 0.5, -4 * RAD, 4 * RAD);
+        const flare = apOn && this.ap.phase === 'FLARE'; // autoland: a brisker pitch loop for the flare
+        qCmd = F ? clamp((tgt - gamma) * 0.8, -6 * RAD, 6 * RAD) : clamp((tgt - gamma) * (flare ? 1.3 : 0.5), (flare ? -8 : -4) * RAD, (flare ? 8 : 4) * RAD);
         if (inverted) qCmd = -qCmd; // upside down, "nose up" points at the ground
       } else if (F) qCmd = 0; // steep or inverted: hold the attitude
       if (qCmd !== null) {

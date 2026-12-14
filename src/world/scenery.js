@@ -631,7 +631,7 @@ export class Scenery {
     this.group.add(mesh);
   }
 
-  buildClouds(coverage = 'few', seed = 5) {
+  buildClouds(coverage = 'few', seed = 5, baseAlt = null) {
     for (const m of this.cloudMeshes) this.group.remove(m);
     if (this.cloudGeo) this.cloudGeo.dispose();
     this.cloudMeshes = [];
@@ -639,7 +639,7 @@ export class Scenery {
     const rand = mulberry32(seed);
     const count = coverage === 'none' ? 0 : coverage === 'few' ? 60 : 165;
     if (!count) return;
-    const base = coverage === 'few' ? 1500 : 1050;
+    const base = baseAlt ?? (coverage === 'few' ? 1500 : 1050);
     const m = new Merger();
     for (let i = 0; i < count; i++) {
       const cx = (rand() - 0.5) * CLOUD_TILE * 0.94, cz = (rand() - 0.5) * CLOUD_TILE * 0.94;

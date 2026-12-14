@@ -33,6 +33,17 @@ export class PlayerAircraft {
     this.head.position.set(...spec.eye);
     this.head.rotation.order = 'YXZ';
     root.add(this.head);
+    // landing light (L) and a dim cockpit flood light at night; always in the
+    // scene (intensity 0 when off) so switching never recompiles shaders
+    const eye = spec.eye;
+    this.landingLight = false;
+    this.landLight = new THREE.SpotLight('#fff4e0', 0, 3000, 0.3, 0.55, 1);
+    this.landLight.position.set(0, eye[1] - 0.8, eye[2] - 1.5);
+    this.landLight.target.position.set(0, eye[1] - 45, eye[2] - 500);
+    root.add(this.landLight, this.landLight.target);
+    this.cockpitLight = new THREE.PointLight('#ffd6a0', 0, 5, 2);
+    this.cockpitLight.position.set(eye[0] * 0.3, eye[1] + 0.35, eye[2] - 0.35);
+    root.add(this.cockpitLight);
     this.look = { yaw: 0, pitch: -9 * D };
     this.acc = 0;
     this.shake = 0;
@@ -93,6 +104,8 @@ export class PlayerAircraft {
     c.elevator = (0.35 * e + 0.65 * e * Math.abs(e)) * soft;
     c.aileron = this.input.aileron * soft;
     c.rudder = this.input.rudder;
+    // moving the throttle by hand switches the autothrottle off
+    if ((input.key('Space') || input.shift()) && fm.ap.athr) fm.ap.setAthr(false, 'Autothrottle AUS – Schub von Hand');
     if (input.key('Space')) c.throttle = Math.min(1, c.throttle + 0.5 * dt);
     if (input.shift()) c.throttle = Math.max(0, c.throttle - 0.5 * dt);
     if (input.key('ArrowUp')) c.trim = Math.max(-0.5, c.trim - 0.18 * dt);
@@ -115,6 +128,9 @@ export class PlayerAircraft {
 
   updateVisuals(dt, camera, input, settings, zoom, camFree = true) {
     const fm = this.fm, p = this.parts, c = fm.controls;
+    const night = this.world.env ? this.world.env.night : 0;
+    this.landLight.intensity = this.landingLight ? 260 * (0.1 + 0.9 * night) : 0;
+    this.cockpitLight.intensity = this.view === 'cockpit' ? night * 1.4 : 0;
     this.model.position.copy(fm.pos);
     this.model.quaternion.copy(fm.quat);
     // control surfaces & cockpit controls

@@ -189,6 +189,27 @@ function buildPfd(spec) {
       ctx.fillStyle = '#000'; ctx.fillRect(cx - 100, 340, 200, 40);
       txt(ctx, warn, cx, 361, 26, RED);
     }
+    // flight mode annunciator (autopilot / autothrottle)
+    {
+      const ap = fm.ap;
+      ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, S, 70);
+      ctx.strokeStyle = '#59616b'; ctx.lineWidth = 2;
+      for (const x of [104, 208, 312, 416]) line(ctx, x, 6, x, 64);
+      if (ap && (ap.on || ap.athr)) {
+        const appr = ap.lat === 'APPR';
+        const col = [
+          ap.athr ? (ap.phase === 'FLARE' ? 'RETARD' : 'SPEED') : '',
+          ap.on ? (appr ? (ap.phase === 'G/S' || ap.phase === 'FLARE' ? (ap.phase === 'FLARE' ? 'FLARE' : 'G/S') : 'ALT') : ap.vert === 'VS' ? 'V/S' : Math.abs(ap.alt - st.altFt) < 60 ? 'ALT' : 'ALT*') : '',
+          ap.on ? (appr ? (ap.phase === 'ZUM ANFLUG' ? 'NAV' : ap.phase === 'LOC*' ? 'LOC*' : ap.phase === 'FLARE' ? 'FLARE' : 'LOC') : ap.lat === 'NAV' ? 'NAV' : 'HDG') : '',
+          appr && ap.on ? 'CAT 3' : '',
+          [ap.on ? 'AP1' : '', ap.athr ? 'A/THR' : ''].filter(Boolean).join(' '),
+        ];
+        col.forEach((t, i) => { if (t) txt(ctx, t, 52 + i * 104, 26, 19, i === 4 ? WHITE : GREEN); });
+        if (ap.on && ap.lat !== 'APPR') txt(ctx, ap.lat === 'HDG' ? String(ap.hdg).padStart(3, '0') : ap.target || '', 260, 52, 16, '#4fd2ff');
+        if (ap.on && ap.vert === 'ALT' && ap.lat !== 'APPR') txt(ctx, String(ap.alt), 156, 52, 16, '#4fd2ff');
+        if (ap.athr && ap.phase !== 'FLARE') txt(ctx, String(ap.spd), 52, 52, 16, '#4fd2ff');
+      }
+    }
     d.end();
   };
   return d;
@@ -356,12 +377,13 @@ function buildFcu() {
       txt(ctx, lab, x + w / 2, 10, 13, WHITE);
       txt(ctx, val, x + w / 2, 40, 26, '#ff9a3c');
     };
-    win(150, 110, 'SPD', String(Math.round(st.iasKt)));
-    win(330, 110, 'HDG', pad3(st.hdg));
-    win(520, 150, 'ALT', String(Math.round(st.altFt / 100) * 100));
-    win(740, 130, 'V/S', `${st.vsLag >= 0 ? '+' : '-'}${String(Math.round(Math.abs(st.vsLag) / 100)).padStart(2, '0')}oo`);
-    // annunciator buttons (FD / LS / AP): no autopilot in this simulator
-    for (const [x, t, on] of [[40, 'FD', true], [90, 'LS', false], [905, 'AP1', false], [965, 'A/THR', false]]) {
+    const ap = fm.ap;
+    win(150, 110, 'SPD', ap && ap.athr ? String(ap.spd) : '---');
+    win(330, 110, 'HDG', ap && ap.on && ap.lat === 'HDG' ? pad3(ap.hdg) : '---');
+    win(520, 150, 'ALT', String(ap ? ap.alt : Math.round(st.altFt / 100) * 100));
+    win(740, 130, 'V/S', ap && ap.on && ap.vert === 'VS' ? `${ap.vs >= 0 ? '+' : '-'}${String(Math.round(Math.abs(ap.vs) / 100)).padStart(2, '0')}oo` : '-----');
+    // annunciator buttons (FD / LS / AP1 / A/THR)
+    for (const [x, t, on] of [[40, 'FD', true], [90, 'LS', !!(ap && ap.lat === 'APPR')], [905, 'AP1', !!(ap && ap.on)], [965, 'A/THR', !!(ap && ap.athr)]]) {
       ctx.fillStyle = '#2b3036'; ctx.fillRect(x - 22, 18, 44, 40);
       if (on) { ctx.fillStyle = GREEN; ctx.fillRect(x - 12, 22, 24, 4); }
       txt(ctx, t, x, 42, 14, WHITE);

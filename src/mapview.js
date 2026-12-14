@@ -1,5 +1,6 @@
-// Full-screen map (Tab). North up, centred on the aircraft; mouse wheel or
-// pinch zooms from the whole country down to a few kilometres.
+// Map window of the Tab toolbar. North up, centred on the aircraft; mouse
+// wheel or the +/- buttons zoom from the whole country down to a few km.
+// Clicking an airport makes it the autopilot's destination.
 import { HALF, WORLD_SIZE } from './world/dims.js';
 
 const NM = 1852;
@@ -12,9 +13,14 @@ export class MapView {
     this.el.className = 'hidden';
     this.el.innerHTML = `
       <canvas></canvas>
-      <div class="bm-title">KARTE <span>Tab (iPad: 2 Finger tippen) schließen · Mausrad / Finger spreizen: Zoom</span></div>
+      <div class="bm-zoom"><button data-z="-1">+</button><button data-z="1">−</button></div>
+      <div class="bm-hint">Flughafen anklicken = Ziel für den Autopiloten</div>
       <div class="bm-info"></div>`;
     document.body.appendChild(this.el);
+    this.el.querySelectorAll('.bm-zoom button').forEach((b) => b.addEventListener('click', () => this.zoomBy(+b.dataset.z * 2)));
+    this.el.addEventListener('wheel', (e) => { e.preventDefault(); this.zoomBy(Math.sign(e.deltaY)); }, { passive: false });
+    this.el.querySelector('canvas').addEventListener('click', (e) => this.pick(e));
+    this.onPick = null;
     this.canvas = this.el.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
     this.info = this.el.querySelector('.bm-info');
@@ -23,6 +29,20 @@ export class MapView {
     this.acc = 0;
     this.trail = [];
     this.trailT = 0;
+  }
+
+  /** click: nearest airport within reach becomes the autopilot destination */
+  pick(e) {
+    const v = this._view;
+    if (!v || !this.onPick) return;
+    const r = this.canvas.getBoundingClientRect();
+    const px = (e.clientX - r.left) * v.dpr, py = (e.clientY - r.top) * v.dpr;
+    let best = null, bd = 30 * v.dpr;
+    for (const ap of this.world.airports) {
+      const d = Math.hypot(v.W / 2 + (ap.x - v.cx) * v.sc - px, v.H / 2 + (ap.z - v.cz) * v.sc - py);
+      if (d < bd) { bd = d; best = ap; }
+    }
+    if (best) { this.onPick(best); this.acc = 1; }
   }
 
   toggle(force) {
@@ -58,7 +78,7 @@ export class MapView {
 
   draw(fm) {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const W = Math.round(window.innerWidth * dpr), H = Math.round(window.innerHeight * dpr);
+    const W = Math.round((this.el.clientWidth || window.innerWidth) * dpr), H = Math.round((this.el.clientHeight || window.innerHeight) * dpr);
     const cv = this.canvas;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const ctx = this.ctx;
@@ -73,6 +93,7 @@ export class MapView {
     };
     const cx = clampC(fm.pos.x, W), cz = clampC(fm.pos.z, H);
     const X = (x) => W / 2 + (x - cx) * sc, Y = (z) => H / 2 + (z - cz) * sc;
+    this._view = { cx, cz, sc, W, H, dpr };
     const u = dpr;
 
     ctx.fillStyle = '#0d2a47';
@@ -155,6 +176,14 @@ export class MapView {
       }
       label(ap.id, x + 13 * u, y - 10 * u, 13, '#ff9bea', 800, 'left');
       if (this.zoom > 5) label(ap.name, x + 13 * u, y + 6 * u, 11, '#ffd6f5', 600, 'left');
+    }
+    // autopilot destination: magenta course line
+    const apl = fm.ap;
+    if (apl && apl.target) {
+      const t = world.airportById(apl.target);
+      ctx.strokeStyle = 'rgba(255,80,220,0.9)'; ctx.lineWidth = 3 * u; ctx.setLineDash([]);
+      ctx.beginPath(); ctx.moveTo(X(fm.pos.x), Y(fm.pos.z)); ctx.lineTo(X(t.x), Y(t.z)); ctx.stroke();
+      ctx.beginPath(); ctx.arc(X(t.x), Y(t.z), 15 * u, 0, Math.PI * 2); ctx.stroke();
     }
     // aircraft symbol
     {

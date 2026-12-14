@@ -1,4 +1,4 @@
-# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.3)
+# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.4)
 
 Low-Poly-Flugsimulator im Browser (Three.js). Es gibt im Flug keine Bildschirm-Einblendungen –
 alle Informationen liest du an den Instrumenten im Cockpit, am GPS und am Tablet an der
@@ -94,7 +94,11 @@ npm run build   # erzeugt dist/game.js
 | K | Kamera wechseln: Cockpit / Außenansicht (Maus/Wischen: um das Flugzeug kreisen, Mausrad/Pinch: Abstand) |
 | M | Manövermodus an/aus: Begrenzer aus, Kunstflug (siehe unten) |
 | V | Blick zentrieren |
-| Esc | Pause |
+| R | Spoiler / Luftbremse |
+| Z | Autopilot an/aus (mit Autoschub) |
+| L | Landelicht |
+| Tab | Werkzeugleiste: Karte, Wetter, Zeit, Autopilot, Flugzeug |
+| Esc | Leiste schließen bzw. Pause |
 | iPad: wischen | Umschauen |
 | iPad: 2 Finger spreizen / zusammen | Zoom |
 | iPad: Doppeltipp | Blick zentrieren |
@@ -137,3 +141,16 @@ Im HUD des F-22 steht „MANÖVER“, in der Außenansicht ein oranges Schild.
 Nur in der Außenansicht gibt es Bildschirm-Anzeigen: Fahrt, Höhe, Steigrate, Kurs,
 Schub, Klappen, Fahrwerk, Tank, Warnungen und die Tablet-Seite (Tutorial-Aufgabe bzw.
 nächster Flughafen). Im Cockpit bleibt alles an den Instrumenten.
+
+## Werkzeugleiste (Taste Tab)
+Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann frei, das Spiel läuft weiter.
+- **Karte:** Vollbildkarte, Flughafen anklicken = Ziel für den Autopiloten (pinke Linie).
+- **Wetter:** Klar, Heiter, Wolkig, Bedeckt, Regen, Gewitter (Blitz + Donner), Nebel, Schnee;
+  Regler für Windrichtung, Windstärke, Turbulenz, Sichtweite und Wolkenuntergrenze.
+- **Zeit:** Uhrzeit frei einstellbar, Zeit angehalten / Echtzeit / 10× / 100×.
+  Nachts leuchten Städte, Dörfer, Pisten-, Anflug- und Vorfeldbefeuerung; Sterne und Mond.
+- **Autopilot:** AP und A/THR (Autoschub); seitlich HDG (Kurs), NAV (direkt zum Ziel) oder
+  APPR (automatische Landung auf der gewählten Piste); vertikal Höhe halten oder Steigrate.
+  Jede Eingabe mit W/S/A/D trennt den Autopiloten, Leertaste/Shift den Autoschub.
+  Fahrwerk und Klappen setzt man selbst – der Autopilot erinnert daran.
+- **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken.

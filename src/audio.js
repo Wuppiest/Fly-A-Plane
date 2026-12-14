@@ -164,6 +164,18 @@ export class AudioEngine {
     this.burst({ freq: 1800, q: 0.3, dur: 1.4, gain: 0.35 });
   }
   click() { this.burst({ freq: 3000, q: 4, dur: 0.04, gain: 0.12, toCabin: true }); }
+  apOff() { for (let i = 0; i < 3; i++) { this.tone(1500, 0.12, 0.09, 'square', i * 0.22); this.tone(1100, 0.1, 0.07, 'square', i * 0.22 + 0.11); } }
+  thunder(distKm = 3) {
+    if (!this.ready) return;
+    // sound needs ~3 s per km; louder and sharper when close
+    const delay = Math.min(9, distKm * 2.9) * 1000;
+    const g = Math.max(0.15, 0.9 - distKm * 0.1);
+    setTimeout(() => {
+      this.burst({ freq: 70, q: 0.3, dur: 3.5 + distKm * 0.3, gain: g, type: 'lowpass' });
+      this.burst({ freq: 180, q: 0.4, dur: 2.2, gain: g * 0.6, type: 'lowpass' });
+      if (distKm < 2.5) this.burst({ freq: 1200, q: 0.3, dur: 0.5, gain: g * 0.4 });
+    }, delay);
+  }
   chime() { this.tone(880, 0.35, 0.1); this.tone(1320, 0.5, 0.08, 'sine', 0.12); }
 }
 

@@ -17,6 +17,7 @@ import { Explosion } from './fx/explosion.js';
 import { smoothstep } from './util/noise.js';
 import { ChaseHud } from './hud.js';
 import { MapView } from './mapview.js';
+import { Toolbar } from './toolbar.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
@@ -57,10 +58,13 @@ export class Game {
     this.ignoreUnlock = false;
     window.addEventListener('resize', () => this.resize());
     document.addEventListener('pointerlockchange', () => {
-      if (!document.pointerLockElement && this.state === 'flying' && !this.ignoreUnlock) this.pause();
+      // the toolbar needs a free mouse: a lock that arrives late is given back
+      if (document.pointerLockElement && this.toolbar && this.toolbar.open) { this.ignoreUnlock = true; this.input.releaseLock(); return; }
+      const justClosed = performance.now() - (this.toolbarClosedAt || 0) < 800; // re-lock races after closing the toolbar
+      if (!document.pointerLockElement && this.state === 'flying' && !this.ignoreUnlock && !justClosed && !(this.toolbar && this.toolbar.open)) this.pause();
       this.ignoreUnlock = false;
     });
-    canvas.addEventListener('click', () => { if (this.state === 'flying' && !this.input.locked) this.input.requestLock(); });
+    canvas.addEventListener('click', () => { if (this.state === 'flying' && !this.input.locked && !(this.toolbar && this.toolbar.open)) this.input.requestLock(); });
   }
 
   /** heavy world generation, split so the loading screen can paint */
@@ -69,7 +73,15 @@ export class Game {
     this.explosion = new Explosion(this.scene, this.world);
     this.crashCam = null;
     this.hud = new ChaseHud(); // on-screen display, third-person view only
-    this.mapView = new MapView(this.world); // big map (Tab)
+    this.mapView = new MapView(this.world); // map window of the toolbar
+    this.toolbar = new Toolbar(this); // Tab: map, weather, time, autopilot, aircraft
+    this.toolbar.el.appendChild(this.mapView.el);
+    this.mapView.onPick = (ap) => {
+      const a = this.player.fm.ap;
+      a.setTarget(ap.id);
+      this.player.panel.efb.showFlash(`Ziel: ${ap.id} ${ap.name}`, 3, '#ffb3f0');
+      this.audio.click();
+    };
     this.applySettings();
     progress(0.95, 'Shader werden vorbereitet …');
     await new Promise((r) => setTimeout(r, 16));
@@ -117,7 +129,9 @@ export class Game {
     this.player.model.visible = false;
     if (this.explosion) this.explosion.world = this.world;
     if (this.mapView) this.mapView.world = this.world;
-    this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
+    this.world.env.onThunder = (d) => this.audio.thunder(d);
+    if (this._env) this.restoreEnv(this._env);
+    else this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
   }
 
   /** switch the map from the menu (shows the loading screen meanwhile) */
@@ -239,15 +253,34 @@ export class Game {
     this.player.fm.maneuver = !!this.maneuverMode;
   }
 
-  startFlight(cfg) {
+  /** snapshot / restore of time + weather (restart after a crash keeps them) */
+  snapshotEnv() {
+    const e = this.world.env, w = this.world.wind;
+    return { hour: e.hour, rate: e.rate, weather: e.weather, vis: e.vis, turb: e.turb, base: e.cloudBase, wind: w.speed, dir: w.fromDeg };
+  }
+
+  restoreEnv(s) {
+    const e = this.world.env, w = this.world.wind;
+    w.speed = s.wind; w.fromDeg = s.dir;
+    e.hour = s.hour; e.rate = s.rate;
+    e.setWeather(s.weather, { keepWind: true });
+    e.vis = s.vis; e.turb = s.turb;
+    if (s.base) e.setCloudBase(s.base);
+    e.apply();
+  }
+
+  startFlight(cfg, keepEnv = false) {
     if (cfg.world && this.world.id !== cfg.world) {
-      this.switchWorld(cfg.world).then(() => this.startFlight(cfg));
+      const env = keepEnv ? this.snapshotEnv() : null;
+      this.switchWorld(cfg.world).then(() => { if (env) this.restoreEnv(env); this.startFlight(cfg, keepEnv); });
       return;
     }
     this.setAircraft(cfg.aircraft || 'c172');
     this.flightCfg = cfg;
     this.audio.init();
-    this.world.setEnvironment({ time: cfg.time, clouds: cfg.clouds, wind: cfg.wind });
+    this.world.env.refElev = this.world.airportById(cfg.airport).elev;
+    if (!keepEnv) this.world.setEnvironment({ time: cfg.time, clouds: cfg.clouds, wind: cfg.wind });
+    this._env = null;
     const ap = this.world.airportById(cfg.airport);
     this.startAirport = ap;
     const sp = this.startPosition(ap, cfg.start);
@@ -256,8 +289,9 @@ export class Game {
     fm.reset(sp);
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
     this.endCrashCam();
-    this.mapView.toggle(false);
+    this.toolbar.toggle(false);
     this.mapView.resetTrail();
+    this.player.landingLight = this.world.env.night > 0.3;
     this.player.model.visible = true;
     this.player.resetView();
     this.player.acc = 0;
@@ -300,13 +334,13 @@ export class Game {
 
   freeflightPageSafe() { if (!this.tutorial) this.freeflightPage(false); }
 
-  restart() { if (this.flightCfg) { this.ui.hideOverlays(); this.startFlight(this.flightCfg); } }
+  restart() { if (this.flightCfg) { this.ui.hideOverlays(); this.startFlight(this.flightCfg, true); } }
 
   pause() {
     if (this.state !== 'flying') return;
     this.state = 'paused';
     this.input.enabled = false;
-    this.mapView.toggle(false);
+    this.toolbar.toggle(false);
     if (document.pointerLockElement) { this.ignoreUnlock = true; this.input.releaseLock(); }
     this.audio.mute(true);
     if (window.speechSynthesis) window.speechSynthesis.pause();
@@ -332,6 +366,7 @@ export class Game {
     this.voice.stop();
     this.endCrashCam();
     this.player.model.visible = false;
+    this.toolbar.toggle(false);
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
   }
 
@@ -393,55 +428,107 @@ export class Game {
     this.camera.quaternion.identity();
   }
 
+  aircraftName() { return (AIRCRAFT.find((a) => a.spec === this.player.spec) || AIRCRAFT[0]).name; }
+
+  /** the toolbar opened / closed: free the mouse while it is open */
+  onToolbar(open) {
+    if (this.state !== 'flying') return;
+    if (open) { if (document.pointerLockElement) { this.ignoreUnlock = true; this.input.releaseLock(); } }
+    else { this.toolbarClosedAt = performance.now(); this.input.requestLock(); }
+  }
+
+  /** aircraft / system actions shared by keys and the toolbar */
+  action(name, arg) {
+    const p = this.player, fm = p.fm, sp = p.spec, efb = p.panel.efb;
+    const no = (t) => efb.showFlash(t, 2.5, '#ffb3a8');
+    switch (name) {
+      case 'flaps': case 'flapsSet': {
+        if (sp.flaps.none) { no('Keine Klappen an diesem Flugzeug'); break; }
+        const i = name === 'flaps' ? fm.cycleFlaps(1) : (fm.flapIndex = Math.max(0, Math.min(sp.flaps.positions.length - 1, arg)));
+        this.audio.click();
+        efb.showFlash(`Klappen: ${sp.flaps.labels[i]}`, 2);
+        break;
+      }
+      case 'gear':
+        if (!sp.gear.retractable) no('Festes Fahrwerk – nicht einziehbar');
+        else if (fm.state.onGround && fm.gearDown) no('Fahrwerk gesperrt: Flugzeug steht am Boden');
+        else {
+          fm.gearDown = !fm.gearDown;
+          this.audio.click();
+          efb.showFlash(fm.gearDown ? 'Fahrwerk wird ausgefahren' : 'Fahrwerk wird eingefahren', 2);
+        }
+        break;
+      case 'parkbrake':
+        fm.controls.parkingBrake = !fm.controls.parkingBrake;
+        this.audio.click();
+        efb.showFlash(fm.controls.parkingBrake ? 'Parkbremse gesetzt' : 'Parkbremse gelöst', 2);
+        break;
+      case 'maneuver':
+        this.maneuverMode = fm.maneuver = !fm.maneuver;
+        if (fm.maneuver && fm.ap.on) fm.ap.setOn(false, 'Autopilot AUS – Manövermodus');
+        this.audio.click();
+        efb.showFlash(fm.maneuver ? 'Manövermodus AN – Begrenzer aus' : 'Manövermodus AUS', 3, fm.maneuver ? '#ffcf5a' : undefined);
+        this.freeflightPageSafe();
+        break;
+      case 'view':
+        this.viewMode = p.view === 'chase' ? 'cockpit' : 'chase';
+        p.setView(this.viewMode);
+        this.audio.click();
+        break;
+      case 'spoiler':
+        if (!sp.groundSpoilers && !sp.speedbrake) { no('Keine Spoiler an diesem Flugzeug'); break; }
+        fm.speedbrake = !fm.speedbrake;
+        this.audio.click();
+        efb.showFlash(fm.speedbrake ? (sp.speedbrake ? 'Luftbremse ausgefahren' : 'Spoiler ausgefahren') : (sp.speedbrake ? 'Luftbremse eingefahren' : 'Spoiler eingefahren'), 2);
+        break;
+      case 'lights':
+        p.landingLight = !p.landingLight;
+        this.audio.click();
+        efb.showFlash(p.landingLight ? 'Landelicht AN' : 'Landelicht AUS', 2);
+        break;
+      case 'assist':
+        settings.assist = !(settings.assist !== false);
+        saveSettings();
+        fm.assist = settings.assist;
+        this.audio.click();
+        efb.showFlash(fm.assist ? 'Flughilfe AN' : 'Flughilfe AUS', 2);
+        break;
+      case 'refuel':
+        fm.fuel.left = fm.fuel.right = sp.fuel.capacity / 2;
+        fm.engineRunning = true;
+        this.audio.click();
+        efb.showFlash('Vollgetankt', 2);
+        break;
+      case 'ap':
+        if (fm.ap.on) { fm.ap.setOn(false); this.audio.apOff(); } else if (fm.ap.setOn(true)) this.audio.chime();
+        break;
+      case 'athr':
+        if (fm.ap.athr) fm.ap.setAthr(false); else if (!fm.state.onGround) fm.ap.setAthr(true); else no('Autothrottle nur in der Luft');
+        this.audio.click();
+        break;
+      default: break;
+    }
+    if (this.toolbar && this.toolbar.open) this.toolbar.refresh(false);
+  }
+
   handleKeys() {
     const fm = this.player.fm;
-    const efb = this.player.panel.efb;
     for (const code of this.input.takePresses()) {
       switch (code) {
-        case 'KeyF': {
-          if (this.player.spec.flaps.none) { efb.showFlash('Keine Klappen an diesem Flugzeug', 2.5, '#ffb3a8'); break; }
-          const i = fm.cycleFlaps(1);
-          this.audio.click();
-          efb.showFlash(`Klappen: ${this.player.spec.flaps.labels[i]}`, 2);
-          break;
-        }
-        case 'KeyG':
-          if (!this.player.spec.gear.retractable) efb.showFlash('Festes Fahrwerk – nicht einziehbar', 2.5, '#ffb3a8');
-          else if (fm.state.onGround && fm.gearDown) efb.showFlash('Fahrwerk gesperrt: Flugzeug steht am Boden', 2.5, '#ffb3a8');
-          else {
-            fm.gearDown = !fm.gearDown;
-            this.audio.click();
-            efb.showFlash(fm.gearDown ? 'Fahrwerk wird ausgefahren' : 'Fahrwerk wird eingefahren', 2);
-          }
-          break;
-        case 'KeyP':
-          fm.controls.parkingBrake = !fm.controls.parkingBrake;
-          this.audio.click();
-          efb.showFlash(fm.controls.parkingBrake ? 'Parkbremse gesetzt' : 'Parkbremse gelöst', 2);
-          break;
+        case 'KeyF': this.action('flaps'); break;
+        case 'KeyG': this.action('gear'); break;
+        case 'KeyP': this.action('parkbrake'); break;
         case 'KeyV': this.player.resetView(); break;
-        case 'KeyM':
-          // maneuver mode: no flight-computer limits (cobra, kulbit, spins)
-          this.maneuverMode = fm.maneuver = !fm.maneuver;
-          this.audio.click();
-          efb.showFlash(fm.maneuver ? 'Manövermodus AN – Begrenzer aus' : 'Manövermodus AUS', 3, fm.maneuver ? '#ffcf5a' : undefined);
-          this.freeflightPageSafe();
-          break;
-        case 'KeyK':
-          // cockpit <-> third person
-          this.viewMode = this.player.view === 'chase' ? 'cockpit' : 'chase';
-          this.player.setView(this.viewMode);
-          this.audio.click();
-          break;
-        case 'Tab': this.mapView.toggle(); this.audio.click(); break;
+        case 'KeyM': this.action('maneuver'); break; // no flight-computer limits (cobra, kulbit, spins)
+        case 'KeyK': this.action('view'); break; // cockpit <-> third person
+        case 'KeyL': this.action('lights'); break;
+        case 'KeyZ': this.action('ap'); break;
+        case 'Tab': this.toolbar.toggle(); this.audio.click(); break;
         case 'KeyR':
           if (fm.crashed) { this.restart(); break; }
-          if (!this.player.spec.groundSpoilers && !this.player.spec.speedbrake) { efb.showFlash('Keine Spoiler an diesem Flugzeug', 2.5, '#ffb3a8'); break; }
-          fm.speedbrake = !fm.speedbrake;
-          this.audio.click();
-          efb.showFlash(fm.speedbrake ? (this.player.spec.speedbrake ? 'Luftbremse ausgefahren' : 'Spoiler ausgefahren') : (this.player.spec.speedbrake ? 'Luftbremse eingefahren' : 'Spoiler eingefahren'), 2);
+          this.action('spoiler');
           break;
-        case 'Escape': this.pause(); break;
+        case 'Escape': if (this.toolbar.open) this.toolbar.toggle(false); else this.pause(); break;
         default: break;
       }
     }
@@ -463,6 +550,9 @@ export class Game {
           this.player.panel.efb.showFlash(`${rating}  ${fpm} ft/min`, 5, col);
           fm._airborneTime = 0;
         }
+      } else if (ev.type === 'ap') {
+        this.player.panel.efb.showFlash(ev.text, 3, ev.color);
+        if (/AUS – /.test(ev.text) && /Autopilot/.test(ev.text)) this.audio.apOff();
       } else if (ev.type === 'scrape') {
         this.audio.scrape();
       } else if (ev.type === 'crash') {
@@ -501,17 +591,17 @@ export class Game {
             this.ignoreUnlock = true;
             this.input.releaseLock();
             this.audio.mute(true);
-            this.mapView.toggle(false);
+            this.toolbar.toggle(false);
             this.ui.onCrash(p.fm.crashReason);
           }
         }
-        this.world.update(dt, this.camera.getWorldPosition(this._focus || (this._focus = new THREE.Vector3())));
+        const big = p.spec.fbw && p.spec.groundSpoilers;
+        this.world.update(dt, this.camera.getWorldPosition(this._focus || (this._focus = new THREE.Vector3())), p.fm.vel, p.view === 'cockpit' ? (big ? 9 : 4.5) : 2.5);
+        this.toolbar.update(dt);
         this.audio.update(p.fm);
       }
       // the explosion keeps burning behind the crash screen
       if (this.crashCam) this.updateCrash(dt);
-      // while the big map is open the mouse wheel / pinch zooms the map
-      if (this.mapView.open) { this.mapView.zoomBy(this.input.wheel); this.input.wheel = 0; }
       this.mapView.update(this.state === 'flying' ? dt : 0, p.fm);
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);

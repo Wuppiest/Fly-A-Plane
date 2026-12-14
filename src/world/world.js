@@ -5,6 +5,8 @@ import { createAirports } from './airports.js';
 import { GEO } from './geodata.js';
 import { Scenery } from './scenery.js';
 import { Sky } from './sky.js';
+import { Environment } from './environment.js';
+import { NightLights } from './nightLights.js';
 import { VillageField } from './villages.js';
 import { RoadNet, RoadLayer, Traffic } from './roads.js';
 import { WORLDS } from './worlds.js';
@@ -70,6 +72,7 @@ export class World {
     this.sky = sky || new Sky(scene);
     this.scenery = new Scenery(scene, this);
     this.wind = { fromDeg: 240, speed: 0, gust: 0 };
+    this.env = new Environment(this);
     this.time = 0;
     this._n = new THREE.Vector3();
   }
@@ -89,16 +92,21 @@ export class World {
     this.scenery.buildVillages();
     this.scenery.buildLandmarks();
     this.scenery.buildClouds('few');
+    this.nightLights = new NightLights(this);
   }
 
-  setEnvironment({ time = 'noon', clouds = 'few', wind = 'calm' } = {}) {
-    this.sky.apply(time, clouds === 'many' ? 0.75 : 1);
-    this.waterMat.color.set(this.sky.preset.water);
-    this.roads.setWaterColor(this.sky.preset.water);
-    this.scenery.buildClouds(clouds, clouds === 'many' ? 17 : 5);
+  /**
+   * menu presets: time ('morning' | 'noon' | 'evening' | 'night' or an hour),
+   * weather preset id (or the old cloud names), wind ('calm' | 'light' | 'strong')
+   */
+  setEnvironment({ time = 'noon', clouds = 'few', weather, wind = 'calm' } = {}) {
+    const hour = typeof time === 'number' ? time : { morning: 8, noon: 13, evening: 19.3, night: 23 }[time] ?? 13;
+    const wx = weather || { none: 'clear', few: 'few', many: 'scattered' }[clouds] || clouds;
     const ws = { calm: 0, light: 5, strong: 11 }[wind] ?? 0;
     this.wind.speed = ws;
     this.wind.fromDeg = 240 + (Math.random() - 0.5) * 60;
+    this.env.hour = hour;
+    this.env.setWeather(wx, { keepWind: wind !== 'calm' });
   }
 
   /** wind velocity vector (air mass movement) in world space incl. gusts */
@@ -116,6 +124,15 @@ export class World {
     const s = (w.speed + gust) * factor;
     out.set(Math.sin(toward) * s, 0, -Math.cos(toward) * s);
     if (w.speed > 0 && pos) out.y = Math.sin(t * 1.3 + pos.x * 0.002) * 0.25 * w.speed * 0.1;
+    // turbulence: bumps that change with time and place (stronger with wind, weaker very low)
+    const tb = this.env ? this.env.turb : 0;
+    if (tb > 0 && pos) {
+      const k = tb * (2.2 + w.speed * 0.12) * (0.4 + 0.6 * factor);
+      const px = pos.x * 0.013, pz = pos.z * 0.011;
+      out.y += k * (Math.sin(t * 2.3 + px) * 0.5 + Math.sin(t * 5.1 + pz * 1.7) * 0.3 + Math.sin(t * 9.7 + px * 2.9 + pz) * 0.2);
+      out.x += k * 0.6 * Math.sin(t * 1.7 + pz * 1.3);
+      out.z += k * 0.6 * Math.sin(t * 2.1 + px * 1.1);
+    }
     return out;
   }
 
@@ -156,8 +173,10 @@ export class World {
 
   airportById(id) { return this.airports.find((a) => a.id === id) || this.airports[0]; }
 
-  update(dt, focus) {
+  update(dt, focus, vel = null, minDist = 6) {
     this.time += dt;
+    this.env.update(dt, focus, vel, minDist);
+    if (this.nightLights) this.nightLights.update(focus);
     if (focus && this.ready) {
       this.chunks.update(focus, 2);
       if ((this._flushT = (this._flushT || 0) + dt) > 0.5) { this._flushT = 0; this.roads.flush(); }
@@ -170,6 +189,8 @@ export class World {
 
   /** remove everything of this map from the scene (the sky stays) */
   dispose() {
+    this.env.dispose();
+    if (this.nightLights) this.nightLights.dispose();
     this.roads.dispose();
     this.traffic.dispose();
     this.chunks.dispose();

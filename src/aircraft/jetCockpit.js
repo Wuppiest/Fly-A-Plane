@@ -124,6 +124,7 @@ function buildHud(spec, panel) {
     if (fm.controls.parkingBrake) txt(ctx, 'PARK', W - 14, H - 86, 24, HUD_COL, 'right');
     if (fm.spoilers > 0.05) txt(ctx, 'SPD BRK', 14, H - 84, 24, HUD_COL, 'left');
     if (fm.maneuver) txt(ctx, 'MANÖVER', 14, H - 54, 24, HUD_COL, 'left');
+    if (fm.ap && (fm.ap.on || fm.ap.athr)) txt(ctx, fm.ap.fma().replace(/ · /g, '  '), W / 2, 30, 20, HUD_COL);
     else if (!fm.assist) txt(ctx, 'FBW AUS', 14, H - 54, 24, HUD_COL, 'left');
 
     // ---- warnings

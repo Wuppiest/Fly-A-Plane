@@ -21,14 +21,16 @@ const CONTROLS = [
   ['Rechte Maustaste / C', 'Zoom (Instrumente ablesen)'],
   ['Mausrad', 'Stufenloser Zoom'],
   ['K', 'Kamera: Cockpit / Außenansicht'],
-  ['Tab', 'Karte öffnen / schließen (Mausrad: Zoom)'],
+  ['Tab', 'Leiste: Karte, Wetter, Zeit, Autopilot, Flugzeug'],
+  ['Z', 'Autopilot an / aus (W/S/A/D übersteuern)'],
+  ['L', 'Landelicht'],
   ['M', 'Manövermodus: freie Steuerung ohne Begrenzer'],
   ['V', 'Blick zentrieren'],
   ['Esc', 'Pause / Menü'],
   ['iPad: wischen', 'Umschauen'],
   ['iPad: 2 Finger spreizen', 'Zoom'],
   ['iPad: Doppeltipp / 3 Finger', 'Blick zentrieren / Pause'],
-  ['iPad: mit 2 Fingern tippen', 'Karte öffnen / schließen'],
+  ['iPad: mit 2 Fingern tippen', 'Leiste öffnen / schließen'],
 ];
 
 export class Menu {
