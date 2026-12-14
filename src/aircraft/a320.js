@@ -83,6 +83,6 @@ export const A320 = {
     air: { speed: 124, throttle: 0.42, agl: 1200, gearUp: true }, // m/s (~240 kt)
     final: { speed: 73, throttle: 0.38, flapIndex: 2, dist: 7000 }, // m/s (~142 kt)
   },
-  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · Bodenspoiler automatisch',
+  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · R Spoiler · B Bremse',
 };
 

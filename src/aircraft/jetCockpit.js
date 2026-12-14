@@ -122,6 +122,7 @@ function buildHud(spec, panel) {
     if (gearTxt) txt(ctx, gearTxt, W - 14, H - 22, 27, HUD_COL, 'right');
     if (fm.flapIndex > 0) txt(ctx, fm.spec.flaps.labels[fm.flapIndex], W - 14, H - 54, 24, HUD_COL, 'right');
     if (fm.controls.parkingBrake) txt(ctx, 'PARK', W - 14, H - 86, 24, HUD_COL, 'right');
+    if (fm.spoilers > 0.05) txt(ctx, 'SPD BRK', 14, H - 84, 24, HUD_COL, 'left');
     if (fm.maneuver) txt(ctx, 'MANÖVER', 14, H - 54, 24, HUD_COL, 'left');
     else if (!fm.assist) txt(ctx, 'FBW AUS', 14, H - 54, 24, HUD_COL, 'left');
 

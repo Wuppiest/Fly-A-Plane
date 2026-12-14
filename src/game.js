@@ -394,7 +394,13 @@ export class Game {
           this.audio.click();
           break;
         case 'Tab': this.mapView.toggle(); this.audio.click(); break;
-        case 'KeyR': if (fm.crashed) this.restart(); break;
+        case 'KeyR':
+          if (fm.crashed) { this.restart(); break; }
+          if (!this.player.spec.groundSpoilers && !this.player.spec.speedbrake) { efb.showFlash('Keine Spoiler an diesem Flugzeug', 2.5, '#ffb3a8'); break; }
+          fm.speedbrake = !fm.speedbrake;
+          this.audio.click();
+          efb.showFlash(fm.speedbrake ? (this.player.spec.speedbrake ? 'Luftbremse ausgefahren' : 'Spoiler ausgefahren') : (this.player.spec.speedbrake ? 'Luftbremse eingefahren' : 'Spoiler eingefahren'), 2);
+          break;
         case 'Escape': this.pause(); break;
         default: break;
       }

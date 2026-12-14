@@ -95,6 +95,7 @@ export class ChaseHud {
     const b = [];
     if (fm.maneuver) b.push('<span class="hud-badge man">MANÖVER</span>');
     if (!fm.assist) b.push('<span class="hud-badge">FLUGHILFE AUS</span>');
+    if (fm.spoilers > 0.05) b.push(`<span class="hud-badge">${sp.speedbrake ? 'LUFTBREMSE' : 'SPOILER'}</span>`);
     this.set('badges', b.join(''), 'innerHTML');
     const b2 = [];
     if (c.parkingBrake) b2.push('<span class="hud-badge">PARKBREMSE</span>');

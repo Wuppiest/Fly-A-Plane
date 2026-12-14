@@ -87,6 +87,8 @@ export class FlightModel {
 
   /** place the aircraft; onGround => resting on its wheels at (x,z) */
   reset({ x, z, y, headingDeg, speed = 0, onGround = true, flapIndex = 0, throttle = 0, pitchDeg = 0, gearUp = false }) {
+    this.speedbrake = false;
+    this.spoilers = 0;
     this.crashed = false;
     this.crashReason = '';
     this.events.length = 0;
@@ -256,17 +258,21 @@ export class FlightModel {
       const t = clamp((-A.alphaStallNeg - alpha) / (8 * RAD), 0, 1);
       CL = clMin * (1 - t) + (1.05 * Math.sin(2 * alpha)) * t;
     } else CL = clLin;
-    if (sp.groundSpoilers) {
-      const want = this.state.onGround && c.throttle < 0.05 && V > 15 ? 1 : 0;
-      this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt, dt * 2);
-      CL *= 1 - 0.6 * this.spoilers;
+    if (sp.groundSpoilers || sp.speedbrake) {
+      // R: speed brake (in flight only part of the travel); airliners also
+      // deploy the ground spoilers by themselves after touchdown
+      const onGnd = this.state.onGround;
+      const ground = sp.groundSpoilers && onGnd && c.throttle < 0.05 && V > 15;
+      const want = ground ? 1 : this.speedbrake ? (onGnd ? 1 : sp.speedbrakeMax ?? 0.6) : 0;
+      this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt * 0.8, dt * 1.5);
+      if (sp.groundSpoilers) CL *= 1 - (onGnd ? 0.6 : 0.3) * this.spoilers;
     }
     const stalled = alpha > aStall;
     // ground effect
     const agl = this.state.aglM ?? 100;
     const hb = Math.max(0.05, agl / b);
     const ge = (16 * hb * hb) / (1 + 16 * hb * hb);
-    const CD = A.CD0 + (this.spoilers || 0) * 0.08 + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
+    const CD = A.CD0 + (this.spoilers || 0) * (A.CDspoiler ?? 0.13) + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
       + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0);
     const CY = A.CYb * beta + A.CYdr * c.rudder * (qTail / Math.max(qd, 1)) * 0.6;
 

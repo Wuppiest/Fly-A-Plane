@@ -15,6 +15,7 @@ const CONTROLS = [
   ['G', 'Fahrwerk ein- / ausfahren (F-22)'],
   ['B (halten)', 'Radbremse'],
   ['P', 'Parkbremse'],
+  ['R', 'Spoiler / Luftbremse (Jets) · nach Absturz: Neustart'],
   ['Pfeil ↑ / ↓', 'Trimmung Nase runter / hoch'],
   ['Maus', 'Umschauen (Klick ins Bild fängt die Maus)'],
   ['Rechte Maustaste / C', 'Zoom (Instrumente ablesen)'],

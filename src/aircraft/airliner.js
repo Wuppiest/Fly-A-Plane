@@ -256,6 +256,7 @@ export function buildAirliner(T, { interior = false } = {}) {
       for (const t of parts.thrustLevers) t.rotation.x = -0.45 + c.throttle * 0.9;
       parts.gearHandle.position.y = parts.gearHandle.userData.y0 + (fm.gearDown ? -0.03 : 0.03);
       parts.flapLever.position.z = parts.flapLever.userData.z0 - fm.flapIndex * 0.04;
+      parts.speedbrakeLever.rotation.x = -0.35 + (fm.spoilers || 0) * 0.75;
       for (const pd of parts.pedals) pd.group.position.z = pd.z0 - c.rudder * pd.side * 0.05;
     }
   };
@@ -369,6 +370,13 @@ function buildInterior(root, parts, T, prof, cockpit, liningTex) {
   box(fl, 0.03, 0.08, 0.03, C.dark, 0, 0.04, 0);
   box(fl, 0.06, 0.03, 0.04, '#e8e8e8', 0, 0.09, 0);
   parts.flapLever = fl;
+  // speed brake lever (left of the thrust levers): pulled back = spoilers out
+  const sb = new THREE.Group();
+  sb.position.set(-0.19, 0.02, -13.03);
+  cp.add(sb);
+  add(sb, new THREE.CylinderGeometry(0.006, 0.006, 0.13, 6), '#2a2d31', 0, 0.065, 0);
+  box(sb, 0.05, 0.025, 0.035, '#9da3aa', 0, 0.13, 0);
+  parts.speedbrakeLever = sb;
   // gear lever on the centre panel, right of the lower display
   const gh = new THREE.Group();
   gh.position.set(0.33, 0.17, -13.70);

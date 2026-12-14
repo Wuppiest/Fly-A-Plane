@@ -217,8 +217,6 @@ export function buildDeck(cp, T, room) {
   mg.box(qx * 2, 0.01, 0.24, '#202327', 0, 0.025, -13.11);
   // speed brake lever (left) and its gate, flap gate (right)
   mg.box(0.012, 0.06, 0.2, '#25292e', -0.215, 0.05, -13.03);
-  mg.addAt(new THREE.CylinderGeometry(0.006, 0.006, 0.13, 6), '#2a2d31', -0.19, 0.08, -13.07, -0.35);
-  mg.box(0.05, 0.025, 0.035, '#9da3aa', -0.19, 0.142, -13.093);
   mg.box(0.012, 0.06, 0.24, '#25292e', 0.225, 0.05, -12.95);
   for (let i = 0; i < 5; i++) mg.box(0.02, 0.003, 0.008, COL.white, 0.235, 0.082, -12.95 - i * 0.04 + 0.08);
   // engine master / fuel control switches

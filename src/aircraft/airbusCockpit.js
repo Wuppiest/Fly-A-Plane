@@ -275,7 +275,7 @@ function buildEwd(spec) {
     ctx.strokeStyle = '#59616b'; line(ctx, 10, 414, S - 10, 414);
     const memo = [];
     if (fm.controls.parkingBrake) memo.push(['PARK BRK', GREEN]);
-    if (fm.spoilers > 0.05) memo.push(['GND SPLRS', GREEN]);
+    if (fm.spoilers > 0.05) memo.push(fm.state.onGround ? ['GND SPLRS', GREEN] : ['SPEED BRK', fm.controls.throttle > 0.5 ? AMBER : GREEN]);
     if (!fm.engineRunning) memo.push(['ENG FAIL', RED]);
     if (low) memo.push(['FUEL LO LVL', AMBER]);
     if (fm.maneuver) memo.push(['FBW OFF – MANÖVER', AMBER]);

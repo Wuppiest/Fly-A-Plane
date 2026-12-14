@@ -88,5 +88,5 @@ export const A380 = {
     air: { speed: 130, throttle: 0.45, agl: 1500, gearUp: true },
     final: { speed: 75, throttle: 0.42, flapIndex: 2, dist: 8000 },
   },
-  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · B Bremse · nur lange Pisten (z. B. FRA, MUC)',
+  efbFooter: 'Schub: Leertaste/Shift · F Klappen · G Fahrwerk · R Spoiler · B Bremse · nur lange Pisten (z. B. FRA, MUC)',
 };

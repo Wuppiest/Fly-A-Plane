@@ -25,11 +25,13 @@ export const RAPTOR = {
   lights: { left: [-6.82, -0.02, 3.3], right: [6.82, -0.02, 3.3], tail: [0, 0.15, 9.35] },
   gLimit: 13, // the airframe breaks beyond this (only reachable without the flight assist)
   // fly-by-wire limits (active with the flight assist)
+  speedbrake: true, // R: rudders splay outward, flaperons / ailerons deflect
+  speedbrakeMax: 1,
   fbw: { pMax: 240 * D, qMax: 26 * D, gMax: 9, gMin: -3, alphaMax: 26 * D },
   aero: {
     S: 78, b: 13.56, c: 7,
     CL0: 0.05, CLa: 3.6, CLflap: 0.35, alphaStall: 30 * D, alphaStallNeg: 18 * D, flapStallReduce: 0, postStallCL: 1.9,
-    CD0: 0.02, CDflap: 0.04, k: 0.15, CDgear: 0.025, CDwave: 0.028,
+    CD0: 0.02, CDspoiler: 0.035, CDflap: 0.04, k: 0.15, CDgear: 0.025, CDwave: 0.028,
     CYb: -0.8, CYdr: 0.15,
     Clb: -0.06, Clda: 0.07, Clp: -0.3, Clr: 0.05,
     Cm0: 0.0, Cma: -0.3, Cmde: 0.45, Cmq: -6, Cmflap: -0.03,
@@ -77,7 +79,7 @@ export const RAPTOR = {
     final: { speed: 75, throttle: 0.2, flapIndex: 2, dist: 4000 },
   },
   hud: { x: 0, y: 1.04, z: -5.62, w: 0.28, h: 0.26 },
-  efbFooter: 'Leertaste über 85 % = Nachbrenner · G Fahrwerk · F Klappen · B Bremse',
+  efbFooter: 'Leertaste über 85 % = Nachbrenner · G Fahrwerk · F Klappen · R Luftbremse · B Bremse',
 };
 
 const COLORS = {
@@ -281,7 +283,8 @@ export function buildRaptorModel({ interior = false } = {}) {
     parts.aileronL.rotation.x = -sf.ail * 0.35;
     parts.aileronR.rotation.x = -sf.ail * 0.35;
     parts.elevator.rotation.x = -sf.elev * 0.35;
-    for (const r of parts.rudders) r.rotation.x = c.rudder * 0.4;
+    const sbk = fm.spoilers || 0;
+    parts.rudders.forEach((r, i) => { r.rotation.x = c.rudder * 0.4 + (i ? -1 : 1) * sbk * 0.55; });
     const tv = THREE.MathUtils.clamp(sf.elev, -1, 1) * (fm.spec.engine.tvMax || 0) * Math.min(1, fm.spool * 2);
     for (const nf of parts.nozzleFlaps) nf.rotation.x = -tv;
     const ab = fm.ab;
