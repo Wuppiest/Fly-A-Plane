@@ -15,6 +15,7 @@ import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
 import { smoothstep } from './util/noise.js';
 import { ChaseHud } from './hud.js';
+import { MapView } from './mapview.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
@@ -90,6 +91,7 @@ export class Game {
     this.explosion = new Explosion(this.scene, this.world);
     this.crashCam = null;
     this.hud = new ChaseHud(); // on-screen display, third-person view only
+    this.mapView = new MapView(this.world); // big map (Tab)
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
     this.applySettings();
     progress(0.95, 'Shader werden vorbereitet …');
@@ -214,6 +216,8 @@ export class Game {
     fm.reset(sp);
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
     this.endCrashCam();
+    this.mapView.toggle(false);
+    this.mapView.resetTrail();
     this.player.model.visible = true;
     this.player.resetView();
     this.player.acc = 0;
@@ -262,6 +266,7 @@ export class Game {
     if (this.state !== 'flying') return;
     this.state = 'paused';
     this.input.enabled = false;
+    this.mapView.toggle(false);
     if (document.pointerLockElement) { this.ignoreUnlock = true; this.input.releaseLock(); }
     this.audio.mute(true);
     if (window.speechSynthesis) window.speechSynthesis.pause();
@@ -388,6 +393,7 @@ export class Game {
           this.player.setView(this.viewMode);
           this.audio.click();
           break;
+        case 'Tab': this.mapView.toggle(); this.audio.click(); break;
         case 'KeyR': if (fm.crashed) this.restart(); break;
         case 'Escape': this.pause(); break;
         default: break;
@@ -448,6 +454,7 @@ export class Game {
             this.ignoreUnlock = true;
             this.input.releaseLock();
             this.audio.mute(true);
+            this.mapView.toggle(false);
             this.ui.onCrash(p.fm.crashReason);
           }
         }
@@ -456,6 +463,9 @@ export class Game {
       }
       // the explosion keeps burning behind the crash screen
       if (this.crashCam) this.updateCrash(dt);
+      // while the big map is open the mouse wheel / pinch zooms the map
+      if (this.mapView.open) { this.mapView.zoomBy(this.input.wheel); this.input.wheel = 0; }
+      this.mapView.update(this.state === 'flying' ? dt : 0, p.fm);
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);
       this.world.sky.update(this.camera, p.fm.pos);

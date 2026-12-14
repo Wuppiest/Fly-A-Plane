@@ -173,6 +173,11 @@ export class World {
       }
     }
     ctx.putImageData(img, 0, 0);
+    // unlabelled copy for the big map (Tab), which draws its own crisp labels
+    const base = document.createElement('canvas');
+    base.width = base.height = size;
+    base.getContext('2d').drawImage(c, 0, 0);
+    this.mapBase = base;
     const scale = size / WORLD_SIZE;
     const M = (x, z) => [(x + HALF) * scale, (z + HALF) * scale];
     // cities

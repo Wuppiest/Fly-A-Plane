@@ -48,7 +48,7 @@ export class Input {
     canvas.addEventListener('touchstart', (e) => {
       e.preventDefault();
       for (const t of e.changedTouches) this.touches.set(t.identifier, { x: t.clientX, y: t.clientY });
-      if (this.touches.size === 2) this.pinchDist = dist();
+      if (this.touches.size === 2) { this.pinchDist = dist(); this.twoTap = { time: performance.now(), d: this.pinchDist }; } else if (this.touches.size > 2) this.twoTap = null;
       if (!this.enabled) return;
       if (this.touches.size === 3) { this.queue.push('Escape'); this.tapStart = null; return; }
       if (this.touches.size === 1) {
@@ -71,6 +71,7 @@ export class Input {
       }
       if (this.touches.size === 2) {
         const d = dist();
+        if (this.twoTap && Math.abs(d - this.twoTap.d) > 18) this.twoTap = null;
         if (this.enabled && this.pinchDist > 0) this.wheel -= (d - this.pinchDist) / 40;
         this.pinchDist = d;
       }
@@ -86,6 +87,11 @@ export class Input {
         if (now - ts.time < 250 && Math.hypot(t.clientX - ts.x, t.clientY - ts.y) < 12) {
           if (now - this.lastTap < 350) { this.queue.push('KeyV'); this.lastTap = 0; } else this.lastTap = now;
         }
+      }
+      // quick two-finger tap (no pinch): open / close the map
+      if (this.touches.size === 0 && this.twoTap) {
+        if (this.enabled && e.type === 'touchend' && performance.now() - this.twoTap.time < 300) this.queue.push('Tab');
+        this.twoTap = null;
       }
       if (this.touches.size === 0) this.tapStart = null;
     };
