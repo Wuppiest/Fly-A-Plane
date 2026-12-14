@@ -80,13 +80,13 @@ export class PlayerAircraft {
     const tgtR = axis('KeyE', 'KeyQ');
     const move = (cur, tgt, rIn, rOut) => approach(cur, tgt, (tgt === 0 || Math.sign(tgt) !== Math.sign(cur) ? rOut : rIn) * sens, dt);
     // maneuver mode: the stick reaches full deflection quickly (snap figures)
-    this.input.elevator = move(this.input.elevator, tgtE, fm.maneuver ? 3.0 : 1.0, 3.0);
-    this.input.aileron = move(this.input.aileron, tgtA, 2.2, 3.5);
-    this.input.rudder = move(this.input.rudder, tgtR, 2.0, 3.0);
+    this.input.elevator = move(this.input.elevator, tgtE, fm.maneuver ? 3.0 : 1.0, fm.maneuver ? 8.0 : 3.0);
+    this.input.aileron = move(this.input.aileron, tgtA, fm.maneuver ? 4.0 : 2.2, fm.maneuver ? 8.0 : 3.5);
+    this.input.rudder = move(this.input.rudder, tgtR, fm.maneuver ? 4.0 : 2.0, fm.maneuver ? 8.0 : 3.0);
     // soften the surfaces at high speed (stick forces grow with airspeed)
     const ias = fm.state.iasKt || 0;
     // (fly-by-wire aircraft command rates, the computer does the softening)
-    const soft = fm.spec.fbw && fm.assist ? 1 : 1 - 0.4 * clamp((ias - 70) / 60, 0, 1);
+    const soft = (fm.spec.fbw && fm.assist) || fm.maneuver ? 1 : 1 - 0.4 * clamp((ias - 70) / 60, 0, 1);
     // progressive curve: short taps give fine corrections, holding the key
     // still reaches full deflection
     const e = this.input.elevator;

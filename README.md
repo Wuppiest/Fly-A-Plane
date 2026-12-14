@@ -82,16 +82,23 @@ npm run build   # erzeugt dist/game.js
 
 ## Manövermodus (Taste M)
 
-Schaltet die Begrenzer des Flugcomputers ab: W/S, A/D und Q/E steuern direkt die
-Dreh­geschwindigkeit um Quer-, Längs- und Hochachse – auch über den Strömungsabriss hinaus.
-Wie viel Ruderwirkung zur Verfügung steht, hängt von der Fahrt ab (beim F-22 zusätzlich vom
-Schubvektor). Ein g-Begrenzer bleibt aktiv. Lässt man nach einer Figur los, kommt die Nase
-von selbst zur Flugbahn zurück.
+Freie Steuerung ohne Begrenzer (wie „volle Kontrolle“ in War Thunder): W/S, A/D und Q/E
+drehen das Flugzeug direkt um Quer-, Längs- und Hochachse – kein Anstellwinkel-Limit, kein
+g-Begrenzer, keine automatische Korrektur und kein Zerbrechen bei hoher Last. Die Ruder
+wirken stärker, je schneller das Flugzeug ist, ein Minimum bleibt aber immer – auch wenn es
+fast stillsteht. Lässt man nach einer Figur los, wirkt nur noch die Aerodynamik: Die Nase
+fällt von selbst in den Fahrtwind zurück. Im normalen Flug hilft die Flughilfe wie gewohnt.
 
-- **F-22:** Cobra (bei 200–280 kt S kurz voll ziehen, dann loslassen), Kulbit (S halten),
-  J-Turn, Flachtrudeln mit Q/E. Über ~300 kt verhindert der g-Begrenzer die Cobra.
-- **Cessna / Cub:** S zieht bis an die Abrissgrenze (sauberer Looping ab ~130 kt bzw.
-  ~110 kt), S + Q/E zusammen lässt das Flugzeug trudeln, loslassen beendet das Trudeln.
+- **Cobra:** S ca. 0,7 s voll drücken, loslassen – die Nase fällt von selbst zurück.
+- **Kulbit:** S halten, das Flugzeug überschlägt sich auf der Stelle.
+- **Trudeln:** S + Q/E im Strömungsabriss. Flachtrudeln, Hammerhead usw. mit Q/E.
+- **Looping:** S antippen bzw. dosieren – voll gehalten dreht die Cessna schneller,
+  als die Flugbahn folgen kann, und überschlägt sich.
 
-Im HUD des F-22 steht „MANÖVER“, auf dem Tablet „MANÖVERMODUS“.
+Im HUD des F-22 steht „MANÖVER“, in der Außenansicht ein oranges Schild.
 
+## Außenansicht (Taste K)
+
+Nur in der Außenansicht gibt es Bildschirm-Anzeigen: Fahrt, Höhe, Steigrate, Kurs,
+Schub, Klappen, Fahrwerk, Tank, Warnungen und die Tablet-Seite (Tutorial-Aufgabe bzw.
+nächster Flughafen). Im Cockpit bleibt alles an den Instrumenten.

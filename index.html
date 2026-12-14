@@ -106,6 +106,41 @@
   #flash { position: fixed; inset: 0; pointer-events: none; z-index: 14; opacity: 0; background: radial-gradient(circle at 50% 55%, #fffbe6 0%, #ffc64a 40%, #ff7a1a 100%); }
   #flash.go { animation: flash 0.7s ease-out forwards; }
   @keyframes flash { 0% { opacity: 1; } 25% { opacity: .85; } 100% { opacity: 0; } }
+  /* third-person flight display (only outside the cockpit) */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; color: #fff; font-weight: 700; text-shadow: 0 1px 3px rgba(0,0,0,.35); }
+  #hud small { font-size: 11px; letter-spacing: 1.5px; opacity: .8; font-weight: 800; }
+  .hud-top { position: absolute; top: 14px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: flex-start; }
+  .hud-badges { display: flex; gap: 6px; min-width: 200px; }
+  .hud-badges.right { justify-content: flex-end; }
+  .hud-badge { padding: 5px 10px; border-radius: 10px; background: rgba(20,30,45,.45); font-size: 12px; letter-spacing: 1px; }
+  .hud-badge.man { background: #ffb020; color: #3a2400; text-shadow: none; }
+  .hud-hdg { padding: 6px 16px; border-radius: 14px; background: rgba(20,30,45,.4); font-size: 26px; font-variant-numeric: tabular-nums; }
+  .hud-hdg small { font-size: 16px; }
+  .hud-side { position: absolute; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
+  .hud-side.left { left: 16px; } .hud-side.right { right: 16px; align-items: flex-end; text-align: right; }
+  .hud-big { padding: 8px 14px; border-radius: 16px; background: rgba(20,30,45,.4); display: flex; flex-direction: column; min-width: 120px; }
+  .hud-big b { font-size: 38px; line-height: 1.05; font-variant-numeric: tabular-nums; font-weight: 900; }
+  .hud-big i { font-style: normal; font-size: 13px; opacity: .8; }
+  .hud-row { font-size: 14px; display: flex; gap: 8px; align-items: baseline; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .hud-side .hud-row:empty { display: none; }
+  .hud-side .hud-row { padding: 4px 10px; border-radius: 10px; background: rgba(20,30,45,.3); }
+  .hud-warn { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 900; letter-spacing: 3px; padding: 8px 22px; border-radius: 16px; background: #ff4b3e; display: none; animation: hudblink .8s steps(2) infinite; }
+  .hud-warn.on { display: block; }
+  @keyframes hudblink { 50% { opacity: .35; } }
+  .hud-flash { position: absolute; top: 31%; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 14px; background: rgba(255,255,255,.85); color: var(--ink); text-shadow: none; font-size: 17px; display: none; white-space: nowrap; }
+  .hud-flash.on { display: block; }
+  .hud-bottom { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; gap: 10px; align-items: flex-end; justify-content: space-between; }
+  .hud-card { padding: 10px 14px; border-radius: 16px; background: rgba(20,30,45,.42); min-width: 190px; display: flex; flex-direction: column; gap: 4px; }
+  .hud-card.wide { flex: 0 1 460px; min-width: 0; }
+  .hud-card.wide:not(.task) { opacity: .85; }
+  .hud-card.task { background: rgba(58,142,230,.6); }
+  .hud-efb-title { font-size: 15px; font-weight: 900; }
+  .hud-efb-body { font-size: 13px; font-weight: 600; white-space: pre-line; opacity: .95; }
+  .hud-bar { height: 8px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; }
+  .hud-bar div { height: 100%; width: 0; background: #7fd0ff; border-radius: 6px; }
+  .hud-bar div.ab { background: linear-gradient(90deg, #ffb020, #ff5a3c); }
+  .hud-card b { font-size: 15px; }
+  @media (max-width: 760px) { .hud-card.wide { display: none; } .hud-big b { font-size: 30px; } }
   #fade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1.2s; z-index: 15; }
   #fade.on { opacity: .82; }
 </style>
@@ -135,7 +170,7 @@
       <button class="big" data-go="tutorial">Tutorial<span>Fliegen lernen in 3 Lektionen</span></button>
       <button class="big" data-go="settings">Einstellungen<span>Grafik, Steuerung, Ton</span></button>
     </nav>
-    <div class="footer-note">Tipp: Im Cockpit gibt es keine Einblendungen – alles liest du an den Instrumenten und am Tablet ab.</div>
+    <div class="footer-note">Tipp: Im Cockpit liest du alles an den Instrumenten ab – mit K wechselst du in die Außenansicht mit Anzeigen.</div>
   </section>
 
   <section id="scr-free" class="screen wide hidden">

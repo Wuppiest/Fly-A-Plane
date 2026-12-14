@@ -11,6 +11,7 @@ import { settings, TREE_DENSITY } from './settings.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
 import { smoothstep } from './util/noise.js';
+import { ChaseHud } from './hud.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
@@ -80,6 +81,7 @@ export class Game {
     this.player.model.visible = false;
     this.explosion = new Explosion(this.scene, this.world);
     this.crashCam = null;
+    this.hud = new ChaseHud(); // on-screen display, third-person view only
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
     this.applySettings();
     progress(0.95, 'Shader werden vorbereitet …');
@@ -425,7 +427,10 @@ export class Game {
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);
       this.world.sky.update(this.camera, p.fm.pos);
+      this.hud.show(this.state === 'flying' && p.view === 'chase' && !this.crashCam && !p.fm.crashed);
+      this.hud.update(dt, p, !!this.tutorial);
     } else if (this.state === 'menu') {
+      this.hud.show(false);
       cam = this.menuCam;
       this.menuT += dt;
       const a = this.menuT * 0.018 + 2.2;

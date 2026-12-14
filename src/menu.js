@@ -20,7 +20,7 @@ const CONTROLS = [
   ['Rechte Maustaste / C', 'Zoom (Instrumente ablesen)'],
   ['Mausrad', 'Stufenloser Zoom'],
   ['K', 'Kamera: Cockpit / Außenansicht'],
-  ['M', 'Manövermodus (Cobra, Kulbit, Trudeln)'],
+  ['M', 'Manövermodus: freie Steuerung ohne Begrenzer'],
   ['V', 'Blick zentrieren'],
   ['Esc', 'Pause / Menü'],
   ['iPad: wischen', 'Umschauen'],

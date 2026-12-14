@@ -23,7 +23,7 @@ const _Fb = new THREE.Vector3();
 const _Fw = new THREE.Vector3();
 const _Tw = new THREE.Vector3();
 // maneuver mode limits when an aircraft defines none (rad/s, rad, g)
-const DEFAULT_MANEUVER = { q: 50 * Math.PI / 180, p: 120 * Math.PI / 180, r: 45 * Math.PI / 180, alphaMax: 32 * Math.PI / 180, alphaMaxNeg: 22 * Math.PI / 180, gMax: 6, authority: 1.5 };
+const DEFAULT_MANEUVER = { q: 90 * Math.PI / 180, p: 180 * Math.PI / 180, r: 80 * Math.PI / 180, authority: 1.5, minAcc: 2.5 };
 const _tmp = new THREE.Vector3();
 const _tmp2 = new THREE.Vector3();
 const _r = new THREE.Vector3();
@@ -267,7 +267,8 @@ export class FlightModel {
 
     // stall buffet / wing drop
     let stallRoll = 0;
-    if (stalled && V > 10) stallRoll = Math.sin(performance.now() * 0.011) * 0.02 + A.stallWingDrop * Math.sign(beta || 0.01);
+    this._simT = (this._simT || 0) + dt;
+    if (stalled && V > 10) stallRoll = Math.sin(this._simT * 11) * 0.02 + A.stallWingDrop * Math.sign(beta || 0.01);
 
     // forces (body frame)
     _d.copy(_vb).divideScalar(Math.max(V, 1e-3));
@@ -422,70 +423,63 @@ export class FlightModel {
     // assist damps the yaw rate there like an attentive pilot on the pedals
     if (this.assist && this.state.onGround && sp.gear.tailwheel && Math.abs(c.rudder) < 0.05) Nyaw -= r * sp.mass * 9;
     // ---------- maneuver mode ----------
-    // The stick commands pitch / roll / yaw rates directly, past the stall
-    // (cobra, kulbit, flat spin, hammerhead). Control power comes from the
-    // tail surfaces in the airflow (and thrust vectoring), so it fades when
-    // slow. A g-limiter on the predicted aerodynamic load stays active, which
-    // is why a cobra only works below about 280 kt. Hands off past the stall
-    // the nose falls back to the flight path by itself.
+    // Free control (like "full real" in War Thunder without an instructor):
+    // the keys command pitch / roll / yaw rates directly - no AoA limit, no
+    // g-limiter, no automatic recovery. The surfaces get more power the more
+    // air flows over them, but a minimum is always there, so the aircraft
+    // can be turned even when it hangs in the air. Released past the stall
+    // nothing helps: pure aerodynamics (the nose weathervanes back into the
+    // airflow by itself - that is what ends a cobra). Back in normal flight
+    // the regular flight assist takes over again.
     this.maneuverActive = false;
-    const MV = this.maneuver && !this.state.onGround && V > 8 ? (sp.maneuver || DEFAULT_MANEUVER) : null;
+    const MV = this.maneuver && !this.state.onGround && V > 2 ? (sp.maneuver || DEFAULT_MANEUVER) : null;
     if (MV) {
       const I = sp.inertia;
       const tv = Math.max(0, thrust) * (E.tvArm || 0) * Math.sin(E.tvMax || 0);
       const auth = MV.authority ?? 1.5;
+      const minAcc = MV.minAcc ?? 2.5; // rad/s^2 that are always available
       // --- pitch ---
-      const aNorm = aStall - 2 * RAD;
       const pitchStick = Math.abs(c.elevator) > 0.04;
-      if (pitchStick || alpha > aNorm || alpha < -A.alphaStallNeg) {
-        let qCmd;
-        if (pitchStick) qCmd = c.elevator * MV.q;
-        else {
-          // let go past the stall: nose comes back towards the flight path
-          const aT = alpha > 0 ? aStall * 0.5 : -A.alphaStallNeg * 0.5;
-          qCmd = -clamp((alpha - aT) * 2.5, -MV.q, MV.q);
-        }
-        // propeller aircraft: pulling flies at the edge of the stall (max lift,
-        // clean loops); only with rudder kicked in does the wing stall -> spin
-        const spinEntry = !MV.postStall && Math.abs(c.rudder) > 0.3;
-        const capA = MV.postStall || spinEntry ? MV.alphaMax : aStall - 1 * RAD;
-        if (alpha > capA) qCmd = Math.min(qCmd, -(alpha - capA) * 3);
-        if (alpha < -MV.alphaMaxNeg) qCmd = Math.max(qCmd, (-MV.alphaMaxNeg - alpha) * 3);
-        // g-limiter: normal force coefficient at the current angle of attack
-        const mNow = sp.mass + (this.fuel.left + this.fuel.right) * 2.72 - sp.fuel.capacity * 1.36;
-        const nPred = (qd * S * (CL * Math.cos(alpha) + CD * Math.sin(alpha))) / (mNow * G);
-        // (with some lead: the load keeps rising while the nose is still moving)
-        const nLead = nPred + Math.max(0, qr) * 0.12 * nPred / Math.max(alpha, 0.1);
-        if (nLead > MV.gMax && alpha > 0 && alpha < 1.2) qCmd = Math.min(qCmd, -(nLead - MV.gMax) * 0.8);
-        if (nPred < -MV.gMax * 0.4) qCmd = Math.max(qCmd, (-MV.gMax * 0.4 - nPred) * 0.4);
-        const accMax = (qTail * S * cbar * A.Cmde * auth + tv) / I[0];
+      const offNormal = alpha > aStall - 2 * RAD || alpha < -A.alphaStallNeg;
+      if (pitchStick) {
+        const qCmd = c.elevator * MV.q;
+        const accMax = Math.max((qTail * S * cbar * A.Cmde * auth + tv) / I[0], minAcc);
         const acc = clamp((qCmd - qr) * 6, -accMax, accMax);
         Mpitch = I[0] * acc;
-        this.surf.elev = clamp(acc / Math.max(accMax, 1e-3), -1, 1);
+        this.surf.elev = clamp(acc / accMax, -1, 1);
+        this._gammaHold = null; this._pitchI = 0;
+        this.maneuverActive = true;
+      } else if (offNormal) {
+        // hands off past the stall: no computer, only the airframe's own
+        // stability (sin keeps it sensible at any angle, even tail first)
+        Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * Math.sin(alpha) + A.Cmflap * flapFrac)
+          + qTail * S * cbar * A.Cmde * c.trim + rateK * cbar * cbar * A.Cmq * qr;
+        this.surf.elev = c.trim;
         this._gammaHold = null; this._pitchI = 0;
         this.maneuverActive = true;
       }
       // --- roll ---
-      const rollAcc = (qd * S * b * A.Clda * auth + tv * 0.15) / I[2];
-      const spinning = !MV.postStall && alpha > aStall && Math.abs(c.rudder) > 0.3 && Math.abs(c.aileron) <= 0.05;
-      if (spinning) {
-        // spin: the stalled inner wing autorotates the aircraft
-        Lroll = I[2] * clamp((Math.sign(c.rudder) * MV.r * 1.3 - p) * 4, -rollAcc * 2, rollAcc * 2);
-        this._bankHold = null;
-      } else if (Math.abs(c.aileron) <= 0.05 && this.maneuverActive) {
-        // during a post-stall figure the computer holds the wings (no wing drop)
-        Lroll = I[2] * clamp(-p * 8, -rollAcc, rollAcc);
-      } else if (Math.abs(c.aileron) > 0.05) {
-        const accMax = rollAcc;
-        const acc = clamp((c.aileron * MV.p - p) * 8, -accMax, accMax);
+      const rollAcc = Math.max((qd * S * b * A.Clda * auth + tv * 0.15) / I[2], minAcc * 2);
+      const rudderIn = Math.abs(c.rudder) > 0.05;
+      if (Math.abs(c.aileron) > 0.05) {
+        const acc = clamp((c.aileron * MV.p - p) * 8, -rollAcc, rollAcc);
         Lroll = I[2] * acc;
-        this.surf.ail = clamp(acc / Math.max(accMax, 1e-3), -1, 1);
+        this.surf.ail = clamp(acc / rollAcc, -1, 1);
         this._bankHold = null;
         this.maneuverActive = true;
+      } else if (rudderIn && alpha > aStall) {
+        // rudder in a stall: the inner wing autorotates (spin)
+        Lroll = I[2] * clamp((c.rudder * MV.r * 1.3 - p) * 4, -rollAcc, rollAcc);
+        this._bankHold = null;
+      } else if (offNormal) {
+        // stalled, hands off: natural roll (wing drop included)
+        Lroll = qd * S * b * (A.Clb * beta + stallRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
+        this.surf.ail = 0;
+        this._bankHold = null;
       }
-      // --- yaw (rudder): flat spins, hammerheads ---
-      if (Math.abs(c.rudder) > 0.05) {
-        const accMax = (qTail * S * b * A.Cndr * auth * 2 + tv * 0.3) / I[1];
+      // --- yaw ---
+      if (rudderIn) {
+        const accMax = Math.max((qTail * S * b * A.Cndr * auth * 2 + tv * 0.3) / I[1], minAcc);
         Nyaw = I[1] * clamp((c.rudder * MV.r - r) * 5, -accMax, accMax);
         this.maneuverActive = true;
       }
@@ -611,7 +605,7 @@ export class FlightModel {
     this.state.ballRaw = _sfAcc.x / G;
     this.state.gLoad = _sfAcc.y / G;
     this.state.mach = mach;
-    if (sp.gLimit && !anyContact && (this.state.gLoad > sp.gLimit || this.state.gLoad < -sp.gLimit * 0.5)) {
+    if (sp.gLimit && !this.maneuver && !anyContact && (this.state.gLoad > sp.gLimit || this.state.gLoad < -sp.gLimit * 0.5)) {
       this.crash(`Struktur überlastet (${this.state.gLoad.toFixed(1)} g)`);
     }
   }
