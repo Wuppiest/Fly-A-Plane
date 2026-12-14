@@ -11,6 +11,7 @@ export const DEFAULTS = {
   trees: 'normal', // few | normal | many
   controlSens: 1,
   world: 'de', // map: 'de' Festland | 'island' Insel
+  hud: false, // Bildschirm-Anzeigen (an/aus über die Tab-Leiste)
   assist: true, // Flughilfe: Kurvenhilfe, Flächen-Nivellierung, automatische Koordination
 };
 

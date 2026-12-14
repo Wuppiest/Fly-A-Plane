@@ -138,9 +138,10 @@ Im HUD des F-22 steht „MANÖVER“, in der Außenansicht ein oranges Schild.
 
 ## Außenansicht (Taste K)
 
-Nur in der Außenansicht gibt es Bildschirm-Anzeigen: Fahrt, Höhe, Steigrate, Kurs,
-Schub, Klappen, Fahrwerk, Tank, Warnungen und die Tablet-Seite (Tutorial-Aufgabe bzw.
-nächster Flughafen). Im Cockpit bleibt alles an den Instrumenten.
+Bildschirm-Anzeigen sind standardmäßig aus – innen wie außen. Über den Knopf **UI** in
+der Tab-Leiste lassen sie sich einschalten (gilt dann für Cockpit und Außenansicht):
+Fahrt, Höhe, Steigrate, Kurs, Schub, Klappen, Fahrwerk, Tank, Warnungen und die
+Tablet-Seite (Tutorial-Aufgabe bzw. nächster Flughafen).
 
 ## Werkzeugleiste (Taste Tab)
 Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann frei, das Spiel läuft weiter.
@@ -153,4 +154,5 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
   APPR (automatische Landung auf der gewählten Piste); vertikal Höhe halten oder Steigrate.
   Jede Eingabe mit W/S/A/D trennt den Autopiloten, Leertaste/Shift den Autoschub.
   Fahrwerk und Klappen setzt man selbst – der Autopilot erinnert daran.
+- **UI:** Bildschirm-Anzeigen an/aus (grün = an), wird gespeichert.
 - **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken.

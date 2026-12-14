@@ -62,7 +62,7 @@ export class ChaseHud {
     const id = key + prop;
     if (this.cache[id] === text) return;
     this.cache[id] = text;
-    this.k[key][prop] = text;
+    if (prop === 'hidden-style') this.k[key].style.display = text; else this.k[key][prop] = text;
   }
 
   update(dt, player, tutorialActive) {
@@ -122,6 +122,8 @@ export class ChaseHud {
       this.set('efbTitle', p.title || '');
       this.set('efbBody', p.body || '');
       this.k.efbCard.classList.toggle('task', !!tutorialActive);
+      // in the cockpit the real tablet shows this page and the card would cover the instruments
+      this.set('efbCard', player.view === 'chase' ? '' : 'none', 'hidden-style');
     }
   }
 }

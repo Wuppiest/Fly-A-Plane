@@ -72,7 +72,7 @@ export class Game {
     await this.buildWorld(WORLDS[settings.world] ? settings.world : 'de', progress);
     this.explosion = new Explosion(this.scene, this.world);
     this.crashCam = null;
-    this.hud = new ChaseHud(); // on-screen display, third-person view only
+    this.hud = new ChaseHud(); // optional on-screen display (UI button in the Tab bar)
     this.mapView = new MapView(this.world); // map window of the toolbar
     this.toolbar = new Toolbar(this); // Tab: map, weather, time, autopilot, aircraft
     this.toolbar.el.appendChild(this.mapView.el);
@@ -606,7 +606,7 @@ export class Game {
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);
       this.world.sky.update(this.camera, p.fm.pos);
-      this.hud.show(this.state === 'flying' && p.view === 'chase' && !this.crashCam && !p.fm.crashed);
+      this.hud.show(settings.hud && this.state === 'flying' && !this.crashCam && !p.fm.crashed);
       this.hud.update(dt, p, !!this.tutorial);
     } else if (this.state === 'menu') {
       this.hud.show(false);

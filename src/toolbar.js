@@ -2,6 +2,7 @@
 // screen with windows for the map, weather, time of day, the autopilot and
 // the aircraft. The flight goes on while it is open; the mouse is free to
 // click, and the keys still fly the aircraft.
+import { settings, saveSettings } from './settings.js';
 import { WEATHER_PRESETS, WEATHER_ORDER, formatHour, sunPosition } from './world/environment.js';
 
 const ICONS = {
@@ -9,6 +10,7 @@ const ICONS = {
   weather: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.6M9 14.4V16M2 9h1.6M14.4 9H16M4 4l1.1 1.1M12.9 12.9L14 14M4 14l1.1-1.1M12.9 5.1L14 4"/><path d="M10 19h8a3.5 3.5 0 0 0-1-6.9 4.5 4.5 0 0 0-8.4 1.4A2.8 2.8 0 0 0 10 19z"/>',
   time: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   ap: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v2.5h2.5"/>',
+  ui: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 9h3M6 12h2M15 9h3M16 12h2M9 16h6"/>',
   plane: '<path d="M21 15.5v-1.8l-7.5-4.6V4.3a1.5 1.5 0 0 0-3 0v4.8L3 13.7v1.8l7.5-2.2v4.6l-2 1.4V21l3.5-1 3.5 1v-1.7l-2-1.4v-4.6z"/>',
 };
 const WX_ICONS = {
@@ -39,6 +41,8 @@ export class Toolbar {
       <div class="tb-bar">
         ${tabs.map(([k, l]) => `<button class="tb-btn" data-p="${k}">${svg(ICONS[k])}<span>${l}</span></button>`).join('')}
         <div class="tb-sep"></div>
+        <button class="tb-btn tb-ui" title="Bildschirm-Anzeigen an/aus">${svg(ICONS.ui)}<span data-k="uilabel">UI aus</span></button>
+        <div class="tb-sep"></div>
         <div class="tb-clock"><b data-k="clock">--:--</b><span data-k="wxname"></span></div>
         <button class="tb-close" title="Schließen (Tab)">×</button>
       </div>
@@ -51,12 +55,20 @@ export class Toolbar {
     this.el.querySelectorAll('[data-k]').forEach((e) => { this.k[e.dataset.k] = e; });
     this.el.querySelectorAll('.tb-btn').forEach((b) => b.addEventListener('click', () => this.show(this.panel === b.dataset.p ? null : b.dataset.p)));
     this.el.querySelector('.tb-close').addEventListener('click', () => this.toggle(false));
+    this.uiBtn = this.el.querySelector('.tb-ui');
+    this.uiBtn.addEventListener('click', () => { settings.hud = !settings.hud; saveSettings(); this.game.audio.click(); this.syncUi(); });
+    this.syncUi();
     // never keep focus on a button: Space / arrows belong to the aircraft
     this.el.addEventListener('pointerup', () => setTimeout(() => { const a = document.activeElement; if (a && a !== document.body && a.tagName !== 'SELECT') a.blur(); }, 0));
     this.bindWeather();
     this.bindTime();
     this.bindAp();
     this.acc = 0;
+  }
+
+  syncUi() {
+    this.uiBtn.classList.toggle('act', !!settings.hud);
+    this.k.uilabel.textContent = settings.hud ? 'UI an' : 'UI aus';
   }
 
   get fm() { return this.game.player.fm; }
