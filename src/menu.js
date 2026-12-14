@@ -1,6 +1,6 @@
 import { settings, saveSettings } from './settings.js';
 import { AIRCRAFT } from './game.js';
-import { AIRPORT_DEFS } from './world/airports.js';
+import { WORLDS, WORLD_LIST } from './world/worlds.js';
 import { LESSONS } from './tutorial.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -34,7 +34,8 @@ const CONTROLS = [
 export class Menu {
   constructor() {
     this.game = null;
-    this.free = { aircraft: 'c172', airport: 'FRA', start: 'runway', time: 'noon', clouds: 'few', wind: 'calm' };
+    const w = WORLDS[settings.world] || WORLDS.de;
+    this.free = { world: w.id, aircraft: 'c172', airport: w.menuAirport, start: 'runway', time: 'noon', clouds: 'few', wind: 'calm' };
     this.returnTo = 'main';
     this.build();
   }
@@ -50,11 +51,13 @@ export class Menu {
         <div class="card-sub">${a.info}</div>
         ${a.available ? '' : '<em class="badge">BALD</em>'}
       </button>`).join('');
-    const groups = [['hub', 'Drehkreuze'], ['large', 'Große Flughäfen'], ['medium', 'Regionalflughäfen'], ['small', 'Flugplätze']];
-    $('#airport-list').innerHTML = groups.map(([size, label]) => `<div class="row-group">${label}</div>` + AIRPORT_DEFS.filter((a) => a.size === size).map((a) => `
-      <button class="row ${a.id === this.free.airport ? 'selected' : ''}" data-airport="${a.id}">
-        <b>${a.id}</b><span>${a.name}<i>${a.city !== a.name ? ' · ' + a.city : ''}</i></span><small>${1 + (a.extra?.length || 0) > 1 ? (1 + a.extra.length) + ' Pisten · ' : ''}${a.length} m · ${a.surface === 'grass' ? 'Gras' : 'Asphalt'}</small>
-      </button>`).join('')).join('');
+    $('#world-list').innerHTML = WORLD_LIST.map((w) => `
+      <button class="card world-card ${w.id === this.free.world ? 'selected' : ''}" data-world="${w.id}">
+        <div class="card-icon">${worldIcon(w.id)}</div>
+        <div class="card-title">${w.name}</div>
+        <div class="card-sub">${w.desc}</div>
+      </button>`).join('');
+    this.buildAirports();
     $('#lesson-list').innerHTML = LESSONS.map((l, i) => `
       <button class="lesson" data-lesson="${l.id}">
         <div class="lesson-num">${i + 1}</div>
@@ -68,7 +71,7 @@ export class Menu {
     $$('[data-go]').forEach((b) => b.addEventListener('click', () => this.show(b.dataset.go)));
     $$('[data-back]').forEach((b) => b.addEventListener('click', () => this.show(this.returnTo === 'pause' && b.closest('#scr-settings') ? 'pause' : 'main')));
     $$('[data-aircraft]').forEach((b) => b.addEventListener('click', () => this.pick('aircraft', b)));
-    $$('[data-airport]').forEach((b) => b.addEventListener('click', () => this.pick('airport', b)));
+    $$('[data-world]').forEach((b) => b.addEventListener('click', () => this.pickWorld(b.dataset.world)));
     $$('.seg').forEach((seg) => {
       const key = seg.dataset.key;
       $$('button', seg).forEach((b) => {
@@ -83,7 +86,7 @@ export class Menu {
     $('#btn-fly').addEventListener('click', () => this.game.startFlight({ ...this.free }));
     $$('[data-lesson]').forEach((b) => b.addEventListener('click', () => {
       const l = LESSONS.find((x) => x.id === b.dataset.lesson);
-      this.game.startFlight({ airport: l.start.airport, start: l.start.start, parkingBrake: l.start.parkingBrake, time: 'noon', clouds: 'few', wind: 'calm', lesson: l.id });
+      this.game.startFlight({ world: 'de', airport: l.start.airport, start: l.start.start, parkingBrake: l.start.parkingBrake, time: 'noon', clouds: 'few', wind: 'calm', lesson: l.id });
     }));
     // pause & crash
     $('#btn-resume').addEventListener('click', () => { this.hideOverlays(); this.game.resume(); });
@@ -93,6 +96,42 @@ export class Menu {
     $('#btn-crash-restart').addEventListener('click', () => this.game.restart());
     $('#btn-crash-menu').addEventListener('click', () => { this.hideOverlays(); this.game.toMenu(); this.show('main'); });
     this.buildSettings();
+  }
+
+  buildAirports() {
+    const w = WORLDS[this.free.world] || WORLDS.de;
+    const groups = [['hub', 'Drehkreuze'], ['large', 'Große Flughäfen'], ['medium', 'Regionalflughäfen'], ['small', 'Flugplätze']];
+    $('#airport-list').innerHTML = groups.map(([size, label]) => {
+      const list = w.airports.filter((a) => a.size === size);
+      if (!list.length) return '';
+      return `<div class="row-group">${label}</div>` + list.map((a) => `
+      <button class="row ${a.id === this.free.airport ? 'selected' : ''}" data-airport="${a.id}">
+        <b>${a.id}</b><span>${a.name}<i>${a.city && a.city !== a.name ? ' · ' + a.city : ''}</i></span><small>${1 + (a.extra?.length || 0) > 1 ? (1 + a.extra.length) + ' Pisten · ' : ''}${a.length} m · ${a.surface === 'grass' ? 'Gras' : 'Asphalt'}</small>
+      </button>`).join('');
+    }).join('');
+    $$('[data-airport]').forEach((b) => b.addEventListener('click', () => this.pick('airport', b)));
+  }
+
+  /** choose the map: rebuilds the world (loading screen) and the airport list */
+  async pickWorld(id) {
+    if (id === this.free.world && this.game.world?.id === id) return;
+    $$('[data-world]').forEach((b) => b.classList.toggle('selected', b.dataset.world === id));
+    this.free.world = id;
+    this.free.airport = WORLDS[id].menuAirport;
+    this.buildAirports();
+    await this.game.switchWorld(id);
+    this.show('free');
+  }
+
+  showLoading(on) {
+    const el = $('#loading');
+    if (on) { $('#load-bar').style.width = '0%'; el.classList.remove('gone'); }
+    else el.classList.add('gone');
+  }
+
+  setLoadingProgress(p, text) {
+    $('#load-bar').style.width = `${Math.round(p * 100)}%`;
+    $('#load-text').textContent = text;
   }
 
   pick(key, btn) {
@@ -157,6 +196,14 @@ export class Menu {
     $('#menu').classList.add('hidden');
     $('#menu').classList.remove('dim');
   }
+}
+
+function worldIcon(id) {
+  const shapes = {
+    de: '<path d="M22 6l10 3 8-2 4 6 6 2-2 8 6 6-3 8 4 7-5 6-8 1-3 6-9-2-7 3-4-6 2-8-5-6 3-8-3-7 5-5z" />',
+    island: '<path d="M8 40c6-6 14-12 22-12s18 4 26 12" /><path d="M26 28l6-12 6 12" /><path d="M6 50c6-3 10-3 16 0s10 3 16 0 10-3 16 0" />',
+  };
+  return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${shapes[id] || shapes.de}</svg>`;
 }
 
 function planeIcon(id) {

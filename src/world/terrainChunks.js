@@ -4,13 +4,11 @@
 // calls). Every level samples the same vertex heights, so a coarse mesh only
 // drops vertices; small gaps between levels are hidden by skirts.
 import * as THREE from 'three';
-import { HALF, CELL, VN } from './terrain.js';
+import { HALF, CELL, VN } from './dims.js';
 
 export const CHUNK_CELLS = 64; // 8 km
 const CH = CHUNK_CELLS * CELL;
-const NC = VN / CHUNK_CELLS; // 29 chunks per side
 const ST = 4; // chunks per super tile side
-const NS = Math.ceil(NC / ST);
 const LOD_DIST = [3500, 11000, 26000, 60000]; // switch to the next level beyond
 const NEAR_MAX = 2; // levels 0..2 are separate meshes
 
@@ -28,6 +26,8 @@ export class TerrainChunks {
     parent.add(this.group);
     // double sided: the skirts face either way
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+    const NC = (this.NC = Math.round(VN / CHUNK_CELLS)); // chunks per side
+    const NS = (this.NS = Math.ceil(NC / ST));
     this.chunks = [];
     for (let j = 0; j < NC; j++) for (let i = 0; i < NC; i++) this.chunks.push({ i, j, lod: -1, mesh: null, cx: -HALF + (i + 0.5) * CH, cz: -HALF + (j + 0.5) * CH });
     this.tiles = [];
@@ -51,6 +51,7 @@ export class TerrainChunks {
     const i0 = ch.i * CHUNK_CELLS, j0 = ch.j * CHUNK_CELLS;
     const H = new Float32Array((n + 1) * (n + 1));
     for (let b = 0; b <= n; b++) for (let a = 0; a <= n; a++) H[b * (n + 1) + a] = t.vertexHeight(i0 + a * step, j0 + b * step);
+    ch.H = H; ch.hn = n; ch.hstep = step; // the road ribbons sample exactly this mesh
     const c = this._c, size = step * CELL;
     const x0 = -HALF + i0 * CELL, z0 = -HALF + j0 * CELL;
     const tri = (ax, ay, az, bx, by, bz, cx, cy, cz) => {
@@ -58,7 +59,7 @@ export class TerrainChunks {
       const e1x = bx - ax, e1y = by - ay, e1z = bz - az, e2x = cx - ax, e2y = cy - ay, e2z = cz - az;
       const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
       const len = Math.hypot(nx, ny, nz) || 1;
-      t.faceColor((ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3, Math.abs(ny) / len, c);
+      t.faceColor((ax + bx + cx) / 3, (ay + by + cy) / 3, (az + bz + cz) / 3, Math.abs(ny) / len, c, size);
       pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
       for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
       return c;
@@ -119,13 +120,13 @@ export class TerrainChunks {
     }
     const wasFar = ch.lod > NEAR_MAX || ch.lod < 0, isFar = lod > NEAR_MAX;
     ch.lod = lod;
-    if (wasFar || isFar) this.rebuildTile(this.tiles[Math.floor(ch.j / ST) * NS + Math.floor(ch.i / ST)]);
+    if (wasFar || isFar) this.rebuildTile(this.tiles[Math.floor(ch.j / ST) * this.NS + Math.floor(ch.i / ST)]);
     if (old) { this.group.remove(old); old.geometry.dispose(); }
     for (const fn of this.listeners) fn(ch, lod);
   }
 
   rebuildTile(tile) {
-    const members = [];
+    const members = [], NC = this.NC;
     for (let j = tile.j * ST; j < Math.min(NC, tile.j * ST + ST); j++) for (let i = tile.i * ST; i < Math.min(NC, tile.i * ST + ST); i++) {
       const ch = this.chunks[j * NC + i];
       if (ch.lod > NEAR_MAX) members.push(ch);

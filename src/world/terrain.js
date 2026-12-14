@@ -11,10 +11,9 @@ import { createNoise2D, smoothstep, clamp, hash2, lerp } from '../util/noise.js'
 import { GEO } from './geodata.js';
 import { HALF, WORLD_SIZE, PLATEAU, RANGES, CITIES, LANDMARKS, ll, toLonLat, MAP_SCALE } from './region.js';
 
-export { HALF, WORLD_SIZE };
-export const CELL = 125; // finest mesh cell
-export const VN = WORLD_SIZE / CELL; // cells per side (1856)
-export const SEA_FLOOR = -60;
+const CELL = 125; // finest mesh cell
+const VN = WORLD_SIZE / CELL; // cells per side (1856)
+const SEA_FLOOR = -60;
 
 const MG = 250, MN = WORLD_SIZE / MG; // mask grid (cells), 928
 const BG = 500, BN = WORLD_SIZE / BG; // base height grid, 464
@@ -22,6 +21,7 @@ const U = GEO.proj.unit; // geodata units -> metres
 const COS0 = Math.cos((GEO.proj.lat0 * Math.PI) / 180);
 
 const C = (hex) => new THREE.Color(hex);
+const _fc = new THREE.Color();
 const COL = {
   seabed: C('#c2b386'), sand: C('#ecdcaa'), water: C('#4f9fd0'),
   grass: [C('#8cc463'), C('#82bd5c'), C('#97cb6c')],
@@ -30,6 +30,7 @@ const COL = {
   airportGrass: C('#a2d077'), alpine: C('#a4a86f'),
   rock: [C('#9b9089'), C('#8d8890'), C('#a39a8e')], snow: C('#f4f6f9'),
   urban: [C('#b9b4ab'), C('#a9a59e'), C('#c4bdb1'), C('#9e9a94')], suburb: [C('#a9bf8c'), C('#b5bf98')],
+  village: [C('#b9b59a'), C('#c2ad94'), C('#aeb393')], bank: C('#a9ad86'),
 };
 
 // ---------------------------------------------------------------- raster helpers
@@ -127,6 +128,7 @@ export class Terrain {
     this.nC = createNoise2D(seed + 23);
     this.flatZones = [];
     this.lakes = [];
+    this.size = WORLD_SIZE;
   }
 
   fbm(noise, x, z, oct) {
@@ -196,6 +198,18 @@ export class Terrain {
     // cities: urban weight
     this.urban = new Float32Array(N2);
     this.cities = CITIES.map(([name, lon, lat, rKm, sky]) => ({ name, ...ll(lon, lat), r: (rKm * 1000) / MAP_SCALE, sky }));
+    // more towns from Natural Earth (where no city of the list is close)
+    for (const [name, lon, lat, pop] of GEO.towns || []) {
+      const p = ll(lon, lat);
+      if (pop < 20000 || this.cities.some((c) => Math.hypot(c.x - p.x, c.z - p.z) < 3000)) continue;
+      const rKm = clamp(0.8 * Math.sqrt(pop / 10000), 1.2, 6);
+      this.cities.push({ name, ...p, r: (rKm * 1000) / MAP_SCALE, sky: pop > 400000 ? 1 : 0 });
+    }
+    // real urban footprints (Natural Earth urban areas): towns and suburbs
+    const um = new Uint8Array(N2);
+    for (const poly of GEO.urban || []) fillPolygon(poly, um, n, MG, 1);
+    const uIn = distanceField(um, n, (v) => v === 0), uOut = distanceField(um, n, (v) => v === 1);
+    for (let k = 0; k < N2; k++) this.urban[k] = um[k] ? 0.45 + 0.15 * smoothstep(0.5, 2.5, uIn[k]) : 0.45 * (1 - smoothstep(0.5, 2, uOut[k]));
     for (const c of this.cities) {
       const R = c.r * 1.25;
       const i0 = Math.max(0, Math.floor((c.x - R + HALF) / MG)), i1 = Math.min(n - 1, Math.ceil((c.x + R + HALF) / MG));
@@ -204,7 +218,7 @@ export class Terrain {
         const x = -HALF + (i + 0.5) * MG, z = -HALF + (j + 0.5) * MG;
         const ang = Math.atan2(z - c.z, x - c.x);
         const rr = c.r * (0.85 + 0.25 * Math.sin(ang * 3 + c.x) + 0.12 * Math.sin(ang * 5 + c.z));
-        const u = 1 - smoothstep(rr * 0.55, rr * 1.05, Math.hypot(x - c.x, z - c.z));
+        const u = 1 - smoothstep(rr * 0.5, rr * 1.0, Math.hypot(x - c.x, z - c.z));
         const k = j * n + i;
         if (u > this.urban[k]) this.urban[k] = u;
       }
@@ -379,7 +393,7 @@ export class Terrain {
   }
 
   /** colour of a terrain face (centroid x, h, z; normal y) */
-  faceColor(x, h, z, ny, out) {
+  faceColor(x, h, z, ny, out, size = CELL) {
     const cell = hash2(Math.floor(x / 430), Math.floor(z / 430));
     const jit = (hash2(Math.floor(x * 0.37), Math.floor(z * 0.41)) - 0.5) * 0.05;
     const fw = this.flatZones.length ? this.flatWeight(x, z).w : 0;
@@ -387,21 +401,32 @@ export class Terrain {
     if (h < -0.5) out.copy(COL.seabed);
     else if (lvl !== null && h < lvl) out.copy(COL.seabed);
     else if (fw > 0.55) out.copy(COL.airportGrass);
-    else if (this.riverAt(x, z) > 0.45 && ny > 0.9) out.copy(COL.water);
+    else if (size <= CELL && this.riverAt(x, z) > 0.45) out.copy(COL.bank); // the water itself is the river ribbon (roads.js)
     else if (h < 6 && this.coastAt(x, z) < 500) out.copy(COL.sand);
     else {
       const u = this.urbanAt(x, z) + this.nA(x / 900, z / 900) * 0.18;
       const r = this.roughAt(x, z);
       const snowLine = 2250 + this.nC(x / 1500, z / 1500) * 180;
+      const vil = this.villages && h < 1400 && size <= 2 * CELL ? this.villages.at(x, z) : 0;
       if (u > 0.62 && ny > 0.85) out.copy(COL.urban[Math.floor(cell * 4) % 4]);
+      else if (vil > 0.45 && ny > 0.85) out.copy(COL.village[Math.floor(cell * 3) % 3]);
       else if (ny < 0.7 || (r > 0.5 && ny < 0.8)) out.copy(COL.rock[Math.floor(hash2(x | 0, z | 0) * 3)]);
       else if (h > snowLine) out.copy(COL.snow);
       else if (h > 1750) out.copy(COL.alpine).lerp(COL.rock[0], clamp((h - 1750) / 600, 0, 0.6));
       else {
-        const forest = this.nC(x / 2400 + 40, z / 2400 - 12) + r * 0.45 + (h > 450 ? 0.12 : 0) - (u > 0.3 ? 0.5 : 0);
+        const forest = this.nC(x / 2400 + 40, z / 2400 - 12) + r * 0.45 + (h > 450 ? 0.12 : h < 150 ? -0.1 : 0) - (u > 0.3 ? 0.5 : 0);
         if (forest > 0.2 && h > 8) out.copy((h > 600 || r > 0.35 ? COL.conifer : COL.forest)[cell > 0.5 ? 1 : 0]);
         else if (u > 0.4) out.copy(COL.suburb[cell > 0.5 ? 1 : 0]);
-        else if (h < 700 && ny > 0.96 && cell < 0.8) out.copy(COL.field[Math.floor(hash2(Math.floor(x / 430) + 7, Math.floor(z / 430) - 3) * COL.field.length)]);
+        else if (h < 700 && ny > 0.96) {
+          // coarse faces average a few fields, so far terrain is no mosaic of big triangles
+          const ang = this.nB(x / 23000 + 3, z / 23000 - 5) * 2.2;
+          if (size <= CELL) this.fieldColor(x, z, out, ang);
+          else {
+            const d = size * 0.3, c2 = _fc;
+            out.setRGB(0, 0, 0);
+            for (const [ox, oz] of [[-d, -d], [d, -d], [-d, d], [d, d]]) { this.fieldColor(x + ox, z + oz, c2, ang); out.r += c2.r / 4; out.g += c2.g / 4; out.b += c2.b / 4; }
+          }
+        }
         else out.copy(COL.grass[Math.floor(cell * 3) % 3]);
       }
     }
@@ -409,12 +434,20 @@ export class Terrain {
     return out;
   }
 
+  /** field patchwork: rotated strips whose direction changes from region to region */
+  fieldColor(x, z, out, ang) {
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    const fu = Math.floor((x * ca + z * sa) / 380), fv = Math.floor((-x * sa + z * ca) / 230);
+    if (hash2(fu + 7, fv - 3) < 0.82) return out.copy(COL.field[Math.floor(hash2(fu * 3 + 1, fv * 5 + 2) * COL.field.length)]);
+    return out.copy(COL.grass[Math.floor(hash2(fu, fv) * 3) % 3]);
+  }
+
   /** is (x, z) covered by forest (same rule as faceColor) */
   isForest(x, z, h) {
     if (h < 8 || h > 1750) return false;
     const u = this.urbanAt(x, z);
     const r = this.roughAt(x, z);
-    const forest = this.nC(x / 2400 + 40, z / 2400 - 12) + r * 0.45 + (h > 450 ? 0.12 : 0) - (u > 0.3 ? 0.5 : 0);
+    const forest = this.nC(x / 2400 + 40, z / 2400 - 12) + r * 0.45 + (h > 450 ? 0.12 : h < 150 ? -0.1 : 0) - (u > 0.3 ? 0.5 : 0);
     return forest > 0.2;
   }
 }

@@ -10,7 +10,8 @@ import { B747 } from './aircraft/b747.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
-import { settings, TREE_DENSITY } from './settings.js';
+import { settings, saveSettings, TREE_DENSITY } from './settings.js';
+import { WORLDS } from './world/worlds.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
 import { smoothstep } from './util/noise.js';
@@ -64,11 +65,31 @@ export class Game {
 
   /** heavy world generation, split so the loading screen can paint */
   async load(progress) {
+    await this.buildWorld(WORLDS[settings.world] ? settings.world : 'de', progress);
+    this.explosion = new Explosion(this.scene, this.world);
+    this.crashCam = null;
+    this.hud = new ChaseHud(); // on-screen display, third-person view only
+    this.mapView = new MapView(this.world); // big map (Tab)
+    this.applySettings();
+    progress(0.95, 'Shader werden vorbereitet …');
+    await new Promise((r) => setTimeout(r, 16));
+    this.resize();
+    this.renderer.compile(this.scene, this.menuCam);
+    progress(1, 'Bereit');
+    this.state = 'menu';
+    this.loop();
+  }
+
+  /** build a map (Festland / Insel); replaces the current one */
+  async buildWorld(id, progress) {
     const tick = () => new Promise((r) => setTimeout(r, 16));
-    progress(0.05, 'Deutschland wird erzeugt …');
+    const def = WORLDS[id] || WORLDS.de;
+    progress(0.05, def.loading);
     await tick();
-    this.world = new World(this.scene);
-    progress(0.4, 'Flughäfen & Wälder …');
+    let sky = null;
+    if (this.world) { sky = this.world.sky; this.world.dispose(); this.world = null; }
+    this.world = new World(this.scene, def.id, sky);
+    progress(0.4, 'Flughäfen, Straßen & Dörfer …');
     await tick();
     const mat = lambert('#ffffff', { vertexColors: true });
     const parked = (rand) => {
@@ -83,24 +104,39 @@ export class Game {
     progress(0.7, 'Karten & Instrumente …');
     await tick();
     this.mapImage = this.world.createMapImage(2048);
-    this.menuCenter = this.world.airportById('FRA');
+    this.menuCenter = this.world.airportById(def.menuAirport);
     this.world.prepare(this.menuFocus());
-    this.player = null;
-    this.setAircraft('c172');
+    // the cockpit GPS shows the map of the world: rebuild the aircraft
+    const acId = this.player ? AIRCRAFT.find((a) => a.spec === this.player.spec)?.id : 'c172';
+    if (this.player) {
+      if (this.camera.parent) this.camera.parent.remove(this.camera);
+      this.player.dispose(this.scene);
+      this.player = null;
+    }
+    this.setAircraft(acId || 'c172');
     this.player.model.visible = false;
-    this.explosion = new Explosion(this.scene, this.world);
-    this.crashCam = null;
-    this.hud = new ChaseHud(); // on-screen display, third-person view only
-    this.mapView = new MapView(this.world); // big map (Tab)
+    if (this.explosion) this.explosion.world = this.world;
+    if (this.mapView) this.mapView.world = this.world;
     this.world.setEnvironment({ time: 'evening', clouds: 'few', wind: 'light' });
-    this.applySettings();
-    progress(0.95, 'Shader werden vorbereitet …');
-    await tick();
-    this.resize();
-    this.renderer.compile(this.scene, this.menuCam);
-    progress(1, 'Bereit');
-    this.state = 'menu';
-    this.loop();
+  }
+
+  /** switch the map from the menu (shows the loading screen meanwhile) */
+  async switchWorld(id) {
+    if (this.world && this.world.id === id) return;
+    if (this.switching) return this.switching;
+    const was = this.state;
+    this.state = 'loading';
+    this.ui.showLoading(true);
+    this.switching = this.buildWorld(id, (p, t) => this.ui.setLoadingProgress(p, t)).then(() => {
+      settings.world = this.world.id;
+      saveSettings();
+      this.applySettings();
+      this.renderer.compile(this.scene, this.menuCam);
+      this.state = was === 'loading' ? 'menu' : was;
+      this.ui.showLoading(false);
+      this.switching = null;
+    });
+    return this.switching;
   }
 
   applySettings() {
@@ -128,8 +164,8 @@ export class Game {
 
   /** the menu flies around Frankfurt: between the airport and the skyline */
   menuFocus() {
-    const ap = this.menuCenter;
-    return { x: ap.x + 2600, y: ap.elev, z: ap.z - 1800 };
+    const ap = this.menuCenter, [ox, oz] = this.world.def.menuOffset;
+    return { x: ap.x + ox, y: ap.elev, z: ap.z + oz };
   }
 
   // ------------------------------------------------------------ flights
@@ -204,6 +240,10 @@ export class Game {
   }
 
   startFlight(cfg) {
+    if (cfg.world && this.world.id !== cfg.world) {
+      this.switchWorld(cfg.world).then(() => this.startFlight(cfg));
+      return;
+    }
     this.setAircraft(cfg.aircraft || 'c172');
     this.flightCfg = cfg;
     this.audio.init();
@@ -442,6 +482,7 @@ export class Game {
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0, (now - this.lastT) / 1000));
     this.lastT = now;
+    if (this.state === 'loading') return; // a map is being built
     let cam = this.camera;
     if (this.state === 'flying' || this.state === 'paused') {
       const p = this.player;

@@ -1,18 +1,43 @@
-// Scenery: forests, villages and city buildings are generated per 8 km terrain
-// chunk around the camera (deterministic per chunk, so they always look the
-// same); landmarks, wind farms and boats are placed once at their real spots.
+// Scenery: forests, villages, farms, industry, wind turbines and city
+// buildings are generated per 8 km terrain chunk around the camera
+// (deterministic per chunk, so they always look the same); landmarks and
+// boats are placed once at their real spots.
 import * as THREE from 'three';
 import { Merger, lambert, paint } from '../util/geo.js';
 import { mulberry32 } from '../util/noise.js';
-import { HALF, CELL } from './terrain.js';
+import { HALF, CELL } from './dims.js';
 import { CHUNK_CELLS } from './terrainChunks.js';
-import { LANDMARKS, ll } from './region.js';
 
 const CH = CHUNK_CELLS * CELL; // 8 km
-const NCH = Math.round((HALF * 2) / CH);
 const TREE_R = 7500; // trees and houses around the camera
-const CITY_R = 24000; // tall buildings are visible further out
+const CITY_R = 24000; // tall buildings and wind turbines are visible further out
+const DETAIL_R = 5600; // small things (trees, houses) only in the quarter chunks near the camera
 const CLOUD_TILE = 40000;
+const HUB = 105; // wind turbine hub height
+
+/** box without its bottom face (never seen, saves triangles) */
+function openBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d).toNonIndexed();
+  const keep = (a) => { const arr = a.array, n = a.itemSize, out = []; for (let v = 0; v < a.count; v++) if (v < 18 || v >= 24) for (let k = 0; k < n; k++) out.push(arr[v * n + k]); return new THREE.BufferAttribute(new Float32Array(out), n); };
+  const r = new THREE.BufferGeometry();
+  r.setAttribute('position', keep(g.attributes.position));
+  r.setAttribute('normal', keep(g.attributes.normal));
+  return r;
+}
+/** gable roof: two slopes and two gable ends, base at y = 0 (no hidden bottom face) */
+function prism(w, h, d) {
+  const x = w / 2, z = d / 2;
+  const v = [
+    -x, 0, z, x, 0, z, 0, h, z, // front gable
+    x, 0, -z, -x, 0, -z, 0, h, -z, // back gable
+    -x, 0, -z, -x, 0, z, 0, h, z, -x, 0, -z, 0, h, z, 0, h, -z, // left slope
+    x, 0, z, x, 0, -z, 0, h, -z, x, 0, z, 0, h, -z, 0, h, z, // right slope
+  ];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 function pineGeometry() {
   const m = new Merger();
@@ -31,23 +56,70 @@ function roundTreeGeometry() {
 
 function houseGeometry() {
   const m = new Merger();
-  m.box(1, 0.7, 1.3, '#f3eee3', 0, 0.35, 0);
-  const r = new THREE.CylinderGeometry(0.62, 0.62, 1.42, 3, 1);
-  r.rotateX(-Math.PI / 2);
-  m.addAt(r, '#b8584a', 0, 0.7 + 0.31, 0);
+  m.add(openBox(1, 0.7, 1.3).translate(0, 0.35, 0), '#f3eee3');
+  m.add(prism(1.08, 0.55, 1.4).translate(0, 0.7, 0), '#b8584a');
   return m.geometry();
 }
 
-/** unit block (1 x 1 x 1, base at y = 0) with a darker window band texture-free look */
+/** unit block (1 x 1 x 1, base at y = 0) with a roof cap */
 function blockGeometry() {
   const m = new Merger();
-  m.box(1, 1, 1, '#ffffff', 0, 0.5, 0);
-  m.box(0.86, 0.04, 0.86, '#8d939a', 0, 1.02, 0); // roof cap (sits on top, never coplanar)
+  m.add(openBox(1, 1, 1).translate(0, 0.5, 0), '#ffffff');
+  m.add(openBox(0.86, 0.04, 0.86).translate(0, 1.02, 0), '#8d939a'); // roof cap (sits on top, never coplanar)
+  return m.geometry();
+}
+
+/** village church: nave with a steep roof and a west tower with a spire (real size) */
+function churchGeometry() {
+  const m = new Merger();
+  m.add(openBox(11, 9, 24).translate(0, 4.5, 3), '#efe9dc');
+  m.add(prism(11.8, 6.5, 25).translate(0, 9, 3), '#9c4a3e');
+  m.add(openBox(7, 24, 7).translate(0, 12, -11.5), '#ebe4d6');
+  m.addAt(new THREE.ConeGeometry(5.2, 15, 4), '#4f5d6b', 0, 24 + 7.5, -11.5, 0, Math.PI / 4, 0);
+  m.add(new THREE.CylinderGeometry(0.15, 0.15, 3, 4).translate(0, 40.5, -11.5), '#c9a43a');
+  return m.geometry();
+}
+
+/** farmstead: house, big barn and a silo (real size) */
+function farmGeometry() {
+  const m = new Merger();
+  m.add(openBox(9, 6, 12).translate(-10, 3, 0), '#f1ebdd');
+  m.add(prism(9.8, 4.5, 12.8).translate(-10, 6, 0), '#a8503f');
+  m.add(openBox(14, 7, 28).translate(6, 3.5, 4), '#c9b79a');
+  m.add(prism(15, 5, 28.8).translate(6, 7, 4), '#6f6a66');
+  m.add(new THREE.CylinderGeometry(3, 3, 13, 8, 1, true).translate(-9, 6.5, 14), '#d9dcdf');
+  m.add(new THREE.ConeGeometry(3.3, 2.4, 8).translate(-9, 14.2, 14), '#9ea3a8');
+  return m.geometry();
+}
+
+function towerGeometry() {
+  const m = new Merger();
+  m.add(new THREE.CylinderGeometry(1.4, 2.6, HUB, 8, 1, true).translate(0, HUB / 2, 0), '#f3f4f5');
+  m.add(openBox(3.4, 3.6, 10).translate(0, HUB + 0.6, 1.5), '#eceef0');
+  return m.geometry();
+}
+function rotorGeometry() {
+  const m = new Merger();
+  for (let b = 0; b < 3; b++) {
+    const blade = new THREE.BoxGeometry(2.2, 46, 0.5);
+    blade.translate(0, 24, 0);
+    blade.scale(1, 1, 1);
+    blade.rotateZ((b * Math.PI * 2) / 3);
+    m.add(blade, '#f7f7f7');
+  }
+  m.addAt(new THREE.ConeGeometry(2.0, 3.6, 8), '#e6e6e6', 0, 0, -1.4, -Math.PI / 2, 0, 0);
+  return m.geometry();
+}
+function panelGeometry() {
+  const m = new Merger();
+  m.add(new THREE.BoxGeometry(1, 0.15, 3.6).rotateX(-0.45).translate(0, 1.4, 0), '#2c3f63');
+  m.add(new THREE.BoxGeometry(1, 1.4, 0.15).translate(0, 0.7, 0.9), '#9a9da1');
   return m.geometry();
 }
 
 const BLOCK_COLS = ['#e8e4dc', '#d9d4c8', '#c9ced3', '#efe9dd', '#bfc6cc', '#d8cbb8', '#a9b4bf'];
 const TOWER_COLS = ['#8fb3cf', '#a8c2d6', '#7c9bb5', '#c8d3dc', '#6f8fa8'];
+const HALL_COLS = ['#d9dcdf', '#c3c8cd', '#b9c4cf', '#e2ded6', '#a7b1ba', '#c9cfc4'];
 
 export class Scenery {
   constructor(scene, world) {
@@ -57,18 +129,25 @@ export class Scenery {
     this.group.name = 'scenery';
     scene.add(this.group);
     this.mat = lambert('#ffffff', { vertexColors: true });
-    this.geo = { pine: pineGeometry(), round: roundTreeGeometry(), house: houseGeometry(), block: blockGeometry() };
+    this.geo = {
+      pine: pineGeometry(), round: roundTreeGeometry(), house: houseGeometry(), block: blockGeometry(), church: churchGeometry(),
+      farm: farmGeometry(), tower: towerGeometry(), rotor: rotorGeometry(), panel: panelGeometry(),
+    };
     this.cells = new Map(); // chunk key -> { level, group }
     this.density = 1;
     this.cloudMeshes = [];
-    this.turbines = [];
+    this.rotors = new Set(); // per chunk: { mesh, list }
+    this.windYaw = -(240 * Math.PI) / 180;
     this._m4 = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
+    this._q2 = new THREE.Quaternion();
     this._s = new THREE.Vector3();
     this._p = new THREE.Vector3();
     this._c = new THREE.Color();
     this._n = new THREE.Vector3();
     this._up = new THREE.Vector3(0, 1, 0);
+    this._zAxis = new THREE.Vector3(0, 0, 1);
+    this._lm = [];
   }
 
   onAirport(x, z, pad) {
@@ -77,7 +156,7 @@ export class Scenery {
   }
 
   /** ground height for an object, or null where it must not stand */
-  spot(x, z, minNy, pad) {
+  spot(x, z, minNy, pad, roadPad = 0) {
     const t = this.world.terrain;
     const h = t.heightAt(x, z);
     if (h < 2.5) return null;
@@ -85,6 +164,8 @@ export class Scenery {
     if (h < 900 && t.lakeLevelAt(x, z) !== null) return null;
     if (t.normalAt(x, z, this._n).y < minNy) return null;
     if (this.onAirport(x, z, pad)) return null;
+    if (roadPad && this.world.roadNet.nearRoad(x, z, roadPad)) return null;
+    for (const lm of this._lm) if ((x - lm.x) ** 2 + (z - lm.z) ** 2 < lm.r2) return null; // keep landmarks free
     return h;
   }
 
@@ -100,12 +181,13 @@ export class Scenery {
     if (!c.group) return;
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
+    if (c.rotors) this.rotors.delete(c.rotors);
     c.group = null;
   }
 
   /** keep chunks near `pos` populated; force = build everything now */
   updateFocus(pos, force) {
-    const want = new Map();
+    const want = new Map(), NCH = Math.round((HALF * 2) / CH);
     const ci = Math.floor((pos.x + HALF) / CH), cj = Math.floor((pos.z + HALF) / CH);
     const span = Math.ceil(CITY_R / CH) + 1;
     for (let j = cj - span; j <= cj + span; j++) {
@@ -138,23 +220,46 @@ export class Scenery {
       if (budget-- <= 0) break;
       const old = this.cells.get(k);
       if (old) this.dropCell(old);
-      const c = { i: w.i, j: w.j, level: w.level, group: this.buildCell(w.i, w.j, w.level) };
+      const c = { i: w.i, j: w.j, level: w.level };
+      this.buildCell(c);
       this.cells.set(k, c);
     }
   }
 
-  /** one chunk: level 1 = tall city buildings only, level 2 = everything */
-  buildCell(i, j, level) {
-    const t = this.world.terrain;
+  /** one chunk: level 1 = tall buildings and wind turbines, level 2 = everything */
+  buildCell(cell) {
+    const { i, j, level } = cell;
+    const world = this.world, t = world.terrain, roads = world.roadNet, vill = world.villages;
     const x0 = -HALF + i * CH, z0 = -HALF + j * CH;
     const rand = mulberry32(i * 7919 + j * 104729 + 17);
+    const rand2 = mulberry32(i * 3571 + j * 7121 + 5); // independent of the level (turbines)
     const g = new THREE.Group();
     g.name = `scenery-${i}-${j}`;
-    const lists = { pine: [], round: [], house: [], block: [] };
+    const LR = { powerplant: 300, port: 560, arena: 170, skyline: 230, reichstag: 120, monument: 90, elbphilharmonie: 90, cathedral: 110, castle: 90 };
+    this._lm = world.def.landmarks.map((lm) => ({ x: lm.x, z: lm.z, r2: (LR[lm.type] || 60) ** 2 }))
+      .filter((lm) => lm.x > x0 - 600 && lm.x < x0 + CH + 600 && lm.z > z0 - 600 && lm.z < z0 + CH + 600);
+    const L = { pine: [], round: [], house: [], block: [], tall: [], church: [], farm: [], tower: [], panel: [] };
 
-    // cities: walk a jittered grid inside the urban area
+    // ---- wind farms (visible from far away)
+    const dens = world.def.turbines(x0 + CH / 2, z0 + CH / 2);
+    const nFarms = Math.floor(dens * 3.2 + rand2() * dens * 2);
+    for (let f = 0; f < nFarms; f++) {
+      const fx = x0 + 500 + rand2() * (CH - 1000), fz = z0 + 500 + rand2() * (CH - 1000);
+      const n = 3 + Math.floor(rand2() * 7), ang = rand2() * Math.PI;
+      for (let k = 0; k < n; k++) {
+        const row = k % 3, col = Math.floor(k / 3);
+        const x = fx + Math.cos(ang) * row * 420 + Math.sin(ang) * col * 480 + (rand2() - 0.5) * 120;
+        const z = fz + Math.sin(ang) * row * 420 - Math.cos(ang) * col * 480 + (rand2() - 0.5) * 120;
+        const h = this.spot(x, z, 0.94, 2600, 70);
+        if (h === null || t.urbanAt(x, z) > 0.12 || vill.at(x, z) > 0) continue;
+        L.tower.push([x, h, z, rand2()]);
+      }
+    }
+
+    // ---- cities: walk a jittered grid inside the urban area
     const cities = t.cities.filter((c) => c.x + c.r * 1.3 > x0 && c.x - c.r * 1.3 < x0 + CH && c.z + c.r * 1.3 > z0 && c.z - c.r * 1.3 < z0 + CH);
-    if (cities.length) {
+    const urbanHere = t.urbanAt(x0 + CH / 2, z0 + CH / 2) > 0 || cities.length || this.anyUrban(x0, z0);
+    if (urbanHere) {
       const step = 46;
       for (let z = z0 + step / 2; z < z0 + CH; z += step) {
         for (let x = x0 + step / 2; x < x0 + CH; x += step) {
@@ -164,105 +269,207 @@ export class Scenery {
           const u = u0 + t.nA(x / 900, z / 900) * 0.18;
           if (u < 0.42) continue;
           // nearest city decides the skyline
-          let city = cities[0], best = Infinity;
+          let city = null, best = Infinity;
           for (const c of cities) { const d = Math.hypot(x - c.x, z - c.z) / c.r; if (d < best) { best = d; city = c; } }
-          const core = Math.max(0, 1 - best / 0.75); // 1 in the centre
-          let hgt = 7 + r3 * 9 + core * (8 + city.sky * 7) * (0.5 + r4);
-          if (city.sky >= 2 && core > 0.6 && r4 > 0.86) hgt = 45 + r3 * (city.sky >= 3 ? 150 : 70); // towers
+          const core = city ? Math.max(0, 1 - best / 0.75) : 0; // 1 in the centre
+          const sky = city ? city.sky : 0;
+          const industry = t.nB(x / 1700 + 9, z / 1700 - 4) > 0.42 && core < 0.4;
+          if (industry) { // business park: big flat halls on a coarse grid
+            if (level < 2 || (Math.round((x - x0) / step) % 2) || (Math.round((z - z0) / step) % 2) || r1 > 0.8) continue;
+            const px = x + (r2 - 0.5) * 20, pz = z + (r3 - 0.5) * 20;
+            const h = this.spot(px, pz, 0.92, 80, 30);
+            if (h === null) continue;
+            lists_hall(L, px, h, pz, r1, r2, r3, r4);
+            continue;
+          }
+          let hgt = 7 + r3 * 9 + core * (8 + sky * 7) * (0.5 + r4);
+          if (sky >= 2 && core > 0.6 && r4 > 0.86) hgt = 45 + r3 * (sky >= 3 ? 150 : 70); // towers
           const tall = hgt > 26;
           if (level < 2 && !tall) continue;
-          if (u < 0.62) { // suburb: houses
-            if (level < 2 || r1 > 0.75) continue;
+          if (u < 0.62 || !city) { // suburb / small town: houses
+            if (level < 2 || r1 > (city ? 0.42 : 0.3)) continue; // keep 42 % / 30 % of the plots
             const px = x + (r2 - 0.5) * 20, pz = z + (r3 - 0.5) * 20;
-            const h = this.spot(px, pz, 0.9, 80);
+            const h = this.spot(px, pz, 0.9, 80, 9);
             if (h === null) continue;
-            lists.house.push([px, h, pz, 7 + r4 * 4, r1]);
+            L.house.push([px, h, pz, 7 + r4 * 4, r1]);
             continue;
           }
           const px = x + (r1 - 0.5) * 8, pz = z + (r2 - 0.5) * 8;
-          const h = this.spot(px, pz, 0.86, 80);
+          const h = this.spot(px, pz, 0.86, 80, 22);
           if (h === null) continue;
           const w = tall ? 22 + r1 * 16 : 24 + r2 * 16, d = tall ? 22 + r2 * 16 : 18 + r1 * 20;
           const col = tall ? TOWER_COLS[Math.floor(r1 * TOWER_COLS.length)] : BLOCK_COLS[Math.floor(r4 * BLOCK_COLS.length)];
-          lists.block.push([px, h - 1.5, pz, w, hgt + 1.5, d, r3 * 0.25, col]);
+          (tall ? L.tall : L.block).push([px, h - 1.5, pz, w, hgt + 1.5, d, r3 * 0.25, col]);
         }
       }
     }
 
     if (level >= 2) {
-      // forests: sample a grid, keep points that the terrain paints as forest
+      // ---- villages: houses around the centre, a church, sometimes a few blocks
+      for (const v of vill.sitesIn(x0, z0, x0 + CH, z0 + CH)) {
+        const vr = mulberry32(v.id & 0x7fffffff);
+        const count = Math.round((v.r * v.r) / 900);
+        let placed = 0;
+        for (let k = 0; k < count * 3 && placed < count; k++) {
+          const a = vr() * Math.PI * 2, rr = Math.sqrt(vr()) * v.r;
+          const px = v.x + Math.cos(a) * rr, pz = v.z + Math.sin(a) * rr;
+          const h = this.spot(px, pz, 0.9, 80, 7);
+          if (h === null) continue;
+          const sc = 7.5 + vr() * 4;
+          L.house.push([px, h, pz, sc, ((v.rot / (Math.PI / 2)) + (vr() < 0.5 ? 0 : 1)) % 4 / 4 + vr() * 0.02]);
+          placed++;
+        }
+        if (v.big) {
+          for (let k = 0; k < 12; k++) {
+            const a = vr() * Math.PI * 2, rr = Math.sqrt(vr()) * v.r * 0.45;
+            const px = v.x + Math.cos(a) * rr, pz = v.z + Math.sin(a) * rr;
+            const h = this.spot(px, pz, 0.92, 80, 12);
+            if (h !== null) L.block.push([px, h - 1.5, pz, 14 + vr() * 10, 10 + vr() * 6, 16 + vr() * 10, v.rot, BLOCK_COLS[Math.floor(vr() * 4)]]);
+          }
+        }
+        for (let k = 0; k < 8; k++) { // the church near the centre
+          const px = v.x + (vr() - 0.5) * v.r * 0.6, pz = v.z + (vr() - 0.5) * v.r * 0.6;
+          const h = this.spot(px, pz, 0.93, 80, 20);
+          if (h === null) continue;
+          L.church.push([px, h, pz, v.rot + (vr() < 0.5 ? 0 : Math.PI)]);
+          break;
+        }
+      }
+      // ---- forests: sample a grid, keep points that the terrain paints as forest
       const dens = this.density;
       if (dens > 0) {
-        const step = 95 / Math.sqrt(dens);
+        const step = 78 / Math.sqrt(dens);
         for (let z = z0; z < z0 + CH; z += step) {
           for (let x = x0; x < x0 + CH; x += step) {
             const r1 = rand(), r2 = rand(), r3 = rand();
             const px = x + r1 * step, pz = z + r2 * step;
             const hb = t.baseAt(px, pz);
             if (hb < 6 || hb > 1800) continue;
-            if (!t.isForest(px, pz, hb + 10)) { if (r3 > 0.012) continue; } // lone trees in the fields
-            const h = this.spot(px, pz, 0.72, 60);
+            const inForest = t.isForest(px, pz, hb + 10);
+            if (!inForest && r3 > 0.012) continue; // lone trees in the fields
+            if (vill.at(px, pz) > 0.3) continue;
+            const h = this.spot(px, pz, 0.72, 60, 5);
             if (h === null || !(h > 8)) continue;
             const conifer = h > 600 || t.roughAt(px, pz) > 0.35 || r3 < 0.35;
-            (conifer ? lists.pine : lists.round).push([px, h, pz, conifer ? 10 + r3 * 10 : 8 + r3 * 6, r1]);
+            // forest trees are big, so the canopy looks closed from the air
+            const sc = inForest ? (conifer ? 17 + r3 * 11 : 15 + r3 * 8) : conifer ? 10 + r3 * 10 : 9 + r3 * 6;
+            (conifer ? L.pine : L.round).push([px, h, pz, sc, r1]);
           }
         }
       }
-      // villages: a few clusters of houses on flat open land
-      const nv = 2 + Math.floor(rand() * 4);
-      for (let v = 0; v < nv; v++) {
-        const vx = x0 + 600 + rand() * (CH - 1200), vz = z0 + 600 + rand() * (CH - 1200);
-        const hb = t.baseAt(vx, vz);
-        if (hb < 4 || hb > 1300 || t.urbanAt(vx, vz) > 0.2 || t.isForest(vx, vz, hb + 10)) continue;
-        const count = 10 + Math.floor(rand() * 30);
-        for (let k = 0; k < count * 2 && k < 90; k++) {
-          const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * (110 + count * 5);
-          const px = vx + Math.cos(a) * rr, pz = vz + Math.sin(a) * rr;
-          const h = this.spot(px, pz, 0.92, 80);
-          if (h === null) continue;
-          lists.house.push([px, h, pz, 7 + rand() * 5, rand()]);
+      // ---- farmsteads in the open fields
+      for (let k = 0; k < 40; k++) {
+        const px = x0 + rand() * CH, pz = z0 + rand() * CH, ry = rand();
+        const hb = t.baseAt(px, pz);
+        if (hb < 4 || hb > 1100 || t.urbanAt(px, pz) > 0.1 || t.isForest(px, pz, hb + 10) || vill.at(px, pz) > 0 || t.roughAt(px, pz) > 0.5) continue;
+        const h = this.spot(px, pz, 0.95, 150, 25);
+        if (h === null) continue;
+        L.farm.push([px, h, pz, ry * Math.PI * 2]);
+      }
+      // ---- a solar park now and then
+      if (rand() < 0.45) {
+        const cx = x0 + 800 + rand() * (CH - 1600), cz = z0 + 800 + rand() * (CH - 1600), ang = rand() * Math.PI;
+        const hb = t.baseAt(cx, cz);
+        if (hb > 4 && hb < 700 && t.urbanAt(cx, cz) < 0.1 && !t.isForest(cx, cz, hb + 10) && vill.at(cx, cz) === 0) {
+          const rows = 10 + Math.floor(rand() * 14), len = 70 + rand() * 90;
+          const ca = Math.cos(ang), sa = Math.sin(ang);
+          for (let r = 0; r < rows; r++) {
+            for (let s = -len / 2; s < len / 2; s += 10) {
+              const px = cx + ca * s - sa * (r * 9 - rows * 4.5), pz = cz + sa * s + ca * (r * 9 - rows * 4.5);
+              const h = this.spot(px, pz, 0.96, 300, 8);
+              if (h !== null) L.panel.push([px, h, pz, -ang]);
+            }
+          }
         }
-        if (rand() < 0.7) lists.block.push([vx, t.heightAt(vx, vz) - 1.5, vz, 9, 26, 9, 0, '#e9e3d6']); // church tower
       }
     }
 
-    const m4 = this._m4, q = this._q, s = this._s, p = this._p, col = this._c, up = this._up;
-    const inst = (geo, list, fill) => {
-      if (!list.length) return;
+    // ---- instanced meshes
+    const m4 = this._m4, q = this._q, sv = this._s, p = this._p, col = this._c, up = this._up;
+    // small things go into four quarter groups that are only shown near the camera
+    const quads = [0, 1, 2, 3].map((k) => {
+      const qg = new THREE.Group();
+      qg.userData = { cx: x0 + (k % 2 + 0.5) * (CH / 2), cz: z0 + (Math.floor(k / 2) + 0.5) * (CH / 2) };
+      g.add(qg);
+      return qg;
+    });
+    const one = (geo, list, fill, shadow, parent) => {
+      if (!list.length) return null;
       const im = new THREE.InstancedMesh(geo, this.mat, list.length);
-      list.forEach((e, k) => { fill(e); im.setMatrixAt(k, m4.compose(p, q, s)); im.setColorAt(k, col); });
+      list.forEach((e, k) => { fill(e, k); im.setMatrixAt(k, m4.compose(p, q, sv)); im.setColorAt(k, col); });
       im.computeBoundingSphere();
-      im.computeBoundingBox?.();
-      g.add(im);
+      im.castShadow = shadow;
+      parent.add(im);
+      return im;
     };
-    inst(this.geo.pine, lists.pine, ([x, h, z, sc, r]) => {
-      q.setFromAxisAngle(up, r * 6.28); p.set(x, h - 0.6, z); s.set(sc * (0.85 + r * 0.3), sc, sc * (0.85 + r * 0.3));
+    const inst = (geo, list, fill, shadow = true, split = true) => {
+      if (!split) return one(geo, list, fill, shadow, g);
+      const parts = [[], [], [], []];
+      for (const e of list) parts[(e[0] >= x0 + CH / 2 ? 1 : 0) + (e[2] >= z0 + CH / 2 ? 2 : 0)].push(e);
+      parts.forEach((pl, k) => one(geo, pl, fill, shadow, quads[k]));
+      return null;
+    };
+    cell.quads = quads;
+    const tree = ([x, h, z, sc, r]) => {
+      q.setFromAxisAngle(up, r * 6.28); p.set(x, h - 0.6, z); sv.set(sc * (0.85 + r * 0.3), sc, sc * (0.85 + r * 0.3));
       col.setHSL(0, 0, 0.86 + r * 0.24);
+    };
+    inst(this.geo.pine, L.pine, tree, false);
+    inst(this.geo.round, L.round, tree, false);
+    inst(this.geo.house, L.house, ([x, h, z, sc, r]) => {
+      q.setFromAxisAngle(up, r * Math.PI * 2); p.set(x, h - 0.8, z); sv.set(sc, sc * (0.9 + (r * 7) % 0.4), sc);
+      col.setHSL(0.08, 0.25, 0.88 + ((r * 13) % 1) * 0.12);
     });
-    inst(this.geo.round, lists.round, ([x, h, z, sc, r]) => {
-      q.setFromAxisAngle(up, r * 6.28); p.set(x, h - 0.6, z); s.set(sc * (0.85 + r * 0.3), sc, sc * (0.85 + r * 0.3));
-      col.setHSL(0, 0, 0.86 + r * 0.24);
-    });
-    inst(this.geo.house, lists.house, ([x, h, z, sc, r]) => {
-      q.setFromAxisAngle(up, Math.floor(r * 4) * (Math.PI / 2) + r * 0.3); p.set(x, h - 0.8, z); s.set(sc, sc * (0.9 + r * 0.4), sc);
-      col.setHSL(0.08, 0.25, 0.88 + r * 0.12);
-    });
-    inst(this.geo.block, lists.block, ([x, h, z, w, hh, d, rot, c]) => {
-      q.setFromAxisAngle(up, rot); p.set(x, h, z); s.set(w, hh, d);
+    const block = ([x, h, z, w, hh, d, rot, c]) => {
+      q.setFromAxisAngle(up, rot); p.set(x, h, z); sv.set(w, hh, d);
       col.set(c);
-    });
+    };
+    inst(this.geo.block, L.block, block);
+    inst(this.geo.block, L.tall, block, true, false);
+    inst(this.geo.church, L.church, ([x, h, z, ry]) => { q.setFromAxisAngle(up, ry); p.set(x, h - 1.2, z); sv.set(1, 1, 1); col.setRGB(1, 1, 1); });
+    inst(this.geo.farm, L.farm, ([x, h, z, ry]) => { q.setFromAxisAngle(up, ry); p.set(x, h - 1.2, z); sv.set(1, 1, 1); col.setHSL(0.08, 0.1, 0.92 + (ry % 0.08)); });
+    inst(this.geo.panel, L.panel, ([x, h, z, ry]) => { q.setFromAxisAngle(up, ry); p.set(x, h - 0.3, z); sv.set(10.2, 1, 1); col.setRGB(1, 1, 1); }, false);
+    inst(this.geo.tower, L.tower, ([x, h, z]) => { q.setFromAxisAngle(up, this.windYaw); p.set(x, h - 2, z); sv.set(1, 1, 1); col.setRGB(1, 1, 1); }, true, false);
+    if (L.tower.length) {
+      const rotor = new THREE.InstancedMesh(this.geo.rotor, this.mat, L.tower.length);
+      rotor.frustumCulled = false;
+      // hub in front of the nacelle (towards the wind)
+      const sy = Math.sin(this.windYaw), cy = Math.cos(this.windYaw);
+      const list = L.tower.map(([x, h, z, r]) => ({ x: x - 4.5 * sy, y: h - 2 + HUB + 0.6, z: z - 4.5 * cy, phase: r * 6.28, speed: 0.9 + r * 0.5 }));
+      cell.rotors = { mesh: rotor, list };
+      this.rotors.add(cell.rotors);
+      this.spinRotors(cell.rotors, 0);
+      g.add(rotor);
+    }
     this.group.add(g);
+    cell.group = g;
     return g;
   }
 
-  // ------------------------------------------------------------ fixed objects
+  /** does the chunk touch any urban area (coarse test) */
+  anyUrban(x0, z0) {
+    const t = this.world.terrain;
+    for (let z = z0; z <= z0 + CH; z += CH / 8) for (let x = x0; x <= x0 + CH; x += CH / 8) if (t.urbanAt(x, z) > 0.25) return true;
+    return false;
+  }
+
+  spinRotors(r, time) {
+    const m = this._m4, q = this._q, q2 = this._q2, p = this._p;
+    q.setFromAxisAngle(this._up, this.windYaw);
+    r.list.forEach((e, k) => {
+      q2.setFromAxisAngle(this._zAxis, e.phase + time * e.speed);
+      p.set(e.x, e.y, e.z);
+      r.mesh.setMatrixAt(k, m.compose(p, this._q2.premultiply(q), this._s.set(1, 1, 1)));
+    });
+    r.mesh.instanceMatrix.needsUpdate = true;
+  }
+
   buildLandmarks() {
     const t = this.world.terrain;
     const mg = new Merger();
     const ground = (x, z) => t.heightAt(x, z);
-    for (const lm of LANDMARKS) {
-      const { x, z } = ll(lm.lon, lm.lat);
-      if (lm.type === 'summit') continue;
+    for (const lm of this.world.def.landmarks) {
+      const { x, z } = lm;
       const y = ground(x, z) - 1;
       const at = (geo, color, dx, dy, dz, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => mg.addAt(geo, color, x + dx, y + dy, z + dz, rx, ry, rz, sx, sy, sz);
       switch (lm.type) {
@@ -278,10 +485,10 @@ export class Scenery {
           const H = lm.h;
           at(new THREE.BoxGeometry(40, 42, 130), '#8c8478', 0, 21, 25);
           at(new THREE.CylinderGeometry(0.1, 20, 30, 4, 1), '#5f6a6e', 0, 57, 25, 0, Math.PI / 4, 0, 1, 1, 3.2);
-          for (const sx of [-14, 14]) {
+          for (const sx of lm.single ? [0] : [-14, 14]) {
             at(new THREE.BoxGeometry(18, H * 0.62, 18), '#8a8276', sx, H * 0.31, -40);
             if (lm.domes) at(new THREE.SphereGeometry(9.5, 8, 6), '#4d7a52', sx, H * 0.62 + 5, -40, 0, 0, 0, 1, 1.4, 1);
-            else at(new THREE.ConeGeometry(10, H * 0.38, 8), '#7d766b', sx, H * 0.62 + H * 0.19, -40);
+            else at(new THREE.ConeGeometry(10, H * 0.38, 8), lm.single ? '#4f7a62' : '#7d766b', sx, H * 0.62 + H * 0.19, -40);
           }
           break;
         }
@@ -322,12 +529,58 @@ export class Scenery {
           at(new THREE.ConeGeometry(17, 40, 4), '#9fb6c8', 60, 220, 40, 0, Math.PI / 4, 0);
           break;
         }
+        case 'reichstag':
+          at(new THREE.BoxGeometry(137, 26, 94), '#d8ccb0', 0, 13, 0);
+          for (const [dx, dz] of [[-60, -38], [60, -38], [-60, 38], [60, 38]]) at(new THREE.BoxGeometry(18, 34, 18), '#d2c5a8', dx, 17, dz);
+          at(new THREE.SphereGeometry(20, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#b9d3e2', 0, 26, 0, 0, 0, 0, 1, 1.15, 1);
+          break;
+        case 'monument':
+          at(new THREE.BoxGeometry(80, 6, 80), '#9b9184', 0, 3, 0);
+          at(new THREE.CylinderGeometry(26, 34, 50, 8), '#8f8679', 0, 31, 0);
+          at(new THREE.CylinderGeometry(14, 22, 30, 8), '#867d70', 0, 71, 0);
+          at(new THREE.SphereGeometry(13, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), '#7f776b', 0, 86, 0);
+          break;
+        case 'arena': {
+          const ring = new THREE.CylinderGeometry(129, 129, 50, 24, 1, true);
+          at(ring, '#e9eef2', 0, 25, 0, 0, 0, 0, 1, 1, 0.88);
+          at(new THREE.CylinderGeometry(129, 122, 6, 24, 1), '#f2f4f6', 0, 53, 0, 0, 0, 0, 1, 1, 0.88);
+          at(new THREE.CylinderGeometry(80, 80, 1, 24, 1), '#5fa04f', 0, 0.8, 0, 0, 0, 0, 1, 1, 0.82);
+          at(new THREE.CylinderGeometry(132, 132, 3, 24, 1, true), '#d8343a', 0, 12, 0, 0, 0, 0, 1, 1, 0.88);
+          break;
+        }
+        case 'port': {
+          const prand = mulberry32(77);
+          for (let k = 0; k < 14; k++) { // gantry cranes along the quay
+            const dx = -420 + k * 62, dz = -150;
+            at(new THREE.BoxGeometry(4, 45, 4), '#d65c2c', dx - 12, 22.5, dz);
+            at(new THREE.BoxGeometry(4, 45, 4), '#d65c2c', dx + 12, 22.5, dz);
+            at(new THREE.BoxGeometry(30, 5, 6), '#d65c2c', dx, 46, dz);
+            at(new THREE.BoxGeometry(6, 4, 110), '#c95428', dx, 52, dz - 20);
+          }
+          for (let k = 0; k < 90; k++) { // container stacks
+            const dx = -440 + (k % 15) * 60, dz = -60 + Math.floor(k / 15) * 40;
+            at(new THREE.BoxGeometry(40, 2.6 * (1 + Math.floor(prand() * 4)), 12), ['#b5432f', '#2f6aa1', '#d9a02b', '#3f8a56', '#8c8f93', '#e2e2e2'][Math.floor(prand() * 6)], dx, 1.3 + Math.floor(prand() * 2), dz);
+          }
+          break;
+        }
+        case 'powerplant': {
+          // lignite power plant: cooling towers, boiler house, chimney and steam
+          for (const [dx, dz] of [[-120, -90], [-20, -110], [80, -95], [175, -80]]) {
+            at(new THREE.CylinderGeometry(32, 50, 70, 16, 1, true), '#d7d4cf', dx, 35, dz);
+            at(new THREE.CylinderGeometry(36, 32, 70, 16, 1, true), '#d7d4cf', dx, 105, dz);
+            at(new THREE.IcosahedronGeometry(1, 1), '#ffffff', dx + 10, 165, dz - 5, 0, 0, 0, 55, 38, 50);
+            at(new THREE.IcosahedronGeometry(1, 1), '#f3f5f7', dx + 45, 200, dz - 20, 0, 0, 0, 48, 30, 42);
+          }
+          at(new THREE.BoxGeometry(110, 120, 60), '#8f9aa3', 0, 60, 60);
+          at(new THREE.BoxGeometry(80, 40, 90), '#a7adb2', 130, 20, 70);
+          at(new THREE.CylinderGeometry(5, 9, 200, 10), '#b33c32', -100, 100, 70);
+          break;
+        }
         default: break;
       }
     }
     // lighthouses
-    for (const [lon, lat] of [[8.6464, 54.3714], [13.4319, 54.6797], [8.2717, 54.9997]]) {
-      const { x, z } = ll(lon, lat);
+    for (const { x, z } of this.world.def.lighthouses(t)) {
       const h = ground(x, z);
       if (h < 0.5) continue;
       for (let k = 0; k < 6; k++) mg.addAt(new THREE.CylinderGeometry(2.6 - (k + 1) * 0.15, 2.6 - k * 0.15, 4, 10), k % 2 ? '#f5f5f5' : '#d8453c', x, h - 1 + 2 + k * 4, z);
@@ -340,62 +593,17 @@ export class Scenery {
     lmMesh.castShadow = true;
     this.group.add(lmMesh);
 
-    this.buildWindFarms();
     this.buildBoats();
-  }
-
-  buildWindFarms() {
-    const rand = mulberry32(99);
-    const t = this.world.terrain;
-    const towerMat = lambert('#f4f4f4');
-    // wind farms in the flat north (real hotspots: Dithmarschen, Ostfriesland, Uckermark, Brandenburg)
-    const farms = [[8.95, 54.12], [7.45, 53.45], [13.85, 53.25], [12.9, 52.9], [11.4, 53.0], [9.3, 52.9], [11.9, 51.9]];
-    for (const [lon, lat] of farms) {
-      const c = ll(lon, lat);
-      let placed = 0;
-      for (let k = 0; k < 60 && placed < 7; k++) {
-        const x = c.x + (rand() - 0.5) * 2600, z = c.z + (rand() - 0.5) * 2600;
-        const h = this.spot(x, z, 0.95, 800);
-        if (h === null || t.urbanAt(x, z) > 0.2 || t.isForest(x, z, h)) continue;
-        const g = new THREE.Group();
-        g.position.set(x, h - 1, z);
-        const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.2, 80, 8), towerMat);
-        tower.position.y = 40;
-        g.add(tower);
-        const nac = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 7), towerMat);
-        nac.position.set(0, 80, 0);
-        g.add(nac);
-        const rotor = new THREE.Group();
-        rotor.position.set(0, 80, -4);
-        const bm = new Merger();
-        for (let b = 0; b < 3; b++) {
-          const blade = new THREE.BoxGeometry(1.6, 34, 0.4);
-          blade.translate(0, 18, 0);
-          blade.rotateZ((b * Math.PI * 2) / 3);
-          bm.add(blade, '#f7f7f7');
-        }
-        bm.addAt(new THREE.ConeGeometry(1.6, 3, 8), '#e6e6e6', 0, 0, -1.2, -Math.PI / 2, 0, 0);
-        rotor.add(bm.mesh(this.mat));
-        g.add(rotor);
-        g.rotation.y = -0.6;
-        this.group.add(g);
-        this.turbines.push({ rotor, speed: 0.6 + rand() * 0.4 });
-        placed++;
-      }
-    }
   }
 
   buildBoats() {
     const rand = mulberry32(31);
     const t = this.world.terrain;
     const mg = new Merger();
-    // North Sea, Baltic, Bodensee, Chiemsee, Müritz
-    const areas = [[7.6, 54.2, 9000, 18], [10.9, 54.45, 9000, 14], [12.5, 54.5, 9000, 10], [9.35, 47.6, 3500, 8], [12.45, 47.87, 1500, 4], [12.65, 53.45, 1500, 3]];
-    for (const [lon, lat, R, n] of areas) {
-      const c = ll(lon, lat);
+    for (const { x: cx, z: cz, R, n } of this.world.def.boatAreas) {
       let boats = 0;
-      for (let i = 0; i < 200 && boats < n; i++) {
-        const x = c.x + (rand() - 0.5) * 2 * R, z = c.z + (rand() - 0.5) * 2 * R;
+      for (let i = 0; i < 300 && boats < n; i++) {
+        const x = cx + (rand() - 0.5) * 2 * R, z = cz + (rand() - 0.5) * 2 * R;
         const lvl = t.lakeLevelAt(x, z);
         let y;
         if (lvl !== null) y = lvl;
@@ -423,7 +631,6 @@ export class Scenery {
     this.group.add(mesh);
   }
 
-  /** clouds: one 40 km tile of clouds, drawn 3 x 3 times around the camera */
   buildClouds(coverage = 'few', seed = 5) {
     for (const m of this.cloudMeshes) this.group.remove(m);
     if (this.cloudGeo) this.cloudGeo.dispose();
@@ -469,9 +676,31 @@ export class Scenery {
   }
 
   update(dt, time, focus) {
-    for (const t of this.turbines) t.rotor.rotation.z += dt * t.speed;
+    for (const r of this.rotors) this.spinRotors(r, time);
+    if (focus) {
+      const above = Math.max(0, focus.y - this.world.terrain.heightAt(focus.x, focus.z)) * 0.6;
+      for (const [, c] of this.cells) {
+        if (!c.quads) continue;
+        for (const qg of c.quads) {
+          const d = Math.hypot(Math.max(0, Math.abs(focus.x - qg.userData.cx) - CH / 4), Math.max(0, Math.abs(focus.z - qg.userData.cz) - CH / 4), above);
+          qg.visible = d < DETAIL_R;
+        }
+      }
+    }
     if (focus && this.cloudMeshes.length) this.placeClouds(focus);
   }
+
+  dispose() {
+    for (const [, c] of this.cells) this.dropCell(c);
+    this.cells.clear();
+    this.group.traverse((o) => { if (o.geometry && !o.isInstancedMesh) o.geometry.dispose(); });
+    this.scene.remove(this.group);
+  }
+}
+
+function lists_hall(L, x, h, z, r1, r2, r3, r4) {
+  const w = 36 + r2 * 60, d = 28 + r3 * 50, hh = 8 + r4 * 7;
+  L.block.push([x, h - 1.5, z, w, hh + 1.5, d, Math.floor(r1 * 4) * (Math.PI / 2), HALL_COLS[Math.floor(r4 * HALL_COLS.length)]]);
 }
 
 export { paint };

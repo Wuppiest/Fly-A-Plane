@@ -171,10 +171,10 @@
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 32h52M32 32l-5-17h10l-5 17M32 32v19M23 51h18"/></svg></div>
       <h1>FLY A PLANE</h1>
-      <p>Open-World Flugsimulator · Test-Version 0.2</p>
+      <p>Open-World Flugsimulator · Test-Version 0.3</p>
     </div>
     <nav class="main-buttons">
-      <button class="big primary" data-go="free">Freeflight<span>Frei über Deutschland fliegen – 22 Flughäfen</span></button>
+      <button class="big primary" data-go="free">Freeflight<span>Festland (Deutschland, 22 Flughäfen) oder Insel</span></button>
       <button class="big disabled" disabled>Kampagne<span>Missionen & Karriere</span><em class="badge">BALD</em></button>
       <button class="big" data-go="tutorial">Tutorial<span>Fliegen lernen in 3 Lektionen</span></button>
       <button class="big" data-go="settings">Einstellungen<span>Grafik, Steuerung, Ton</span></button>
@@ -187,6 +187,8 @@
       <div class="head-row"><button class="back" data-back>‹</button><h2>Freeflight</h2></div>
       <div class="cols">
         <div>
+          <h3>Karte</h3>
+          <div class="cards" id="world-list"></div>
           <h3>Flugzeug</h3>
           <div class="cards" id="aircraft-list"></div>
           <h3>Flughafen</h3>

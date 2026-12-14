@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { canvasTexture } from '../util/geo.js';
 import { clamp } from '../util/noise.js';
-import { HALF, WORLD_SIZE } from '../world/terrain.js';
+import { HALF, WORLD_SIZE } from '../world/dims.js';
 import { layoutJet } from './jetCockpit.js';
 import { layoutAirbus } from './airbusCockpit.js';
 

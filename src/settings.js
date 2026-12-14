@@ -10,6 +10,7 @@ export const DEFAULTS = {
   voice: true,
   trees: 'normal', // few | normal | many
   controlSens: 1,
+  world: 'de', // map: 'de' Festland | 'island' Insel
   assist: true, // Flughilfe: Kurvenhilfe, Flächen-Nivellierung, automatische Koordination
 };
 

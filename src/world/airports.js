@@ -551,6 +551,6 @@ function addParkedJet(mg, rand, x, y, z, yaw, k) {
   for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2);
 }
 
-export function createAirports(terrain) {
-  return AIRPORT_DEFS.map((d) => new Airport(d, terrain));
+export function createAirports(terrain, defs = AIRPORT_DEFS) {
+  return defs.map((d) => new Airport(d, terrain));
 }

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import { Terrain, HALF, WORLD_SIZE } from './terrain.js';
+import { HALF, WORLD_SIZE, setWorldSize } from './dims.js';
 import { TerrainChunks } from './terrainChunks.js';
 import { createAirports } from './airports.js';
 import { GEO } from './geodata.js';
-import { ll } from './region.js';
 import { Scenery } from './scenery.js';
 import { Sky } from './sky.js';
+import { VillageField } from './villages.js';
+import { RoadNet, RoadLayer, Traffic } from './roads.js';
+import { WORLDS } from './worlds.js';
 import { mulberry32 } from '../util/noise.js';
 
 const SURFACE_PHYS = {
@@ -17,26 +19,41 @@ const SURFACE_PHYS = {
 };
 
 export class World {
-  constructor(scene) {
+  /**
+   * @param scene  three.js scene
+   * @param id     map id ('de' Festland, 'island' Insel), see worlds.js
+   * @param sky    the sky of a previous world (kept when switching maps)
+   */
+  constructor(scene, id = 'de', sky = null) {
     this.scene = scene;
-    this.terrain = new Terrain(7);
+    this.def = WORLDS[id] || WORLDS.de;
+    this.id = this.def.id;
+    setWorldSize(this.def.size);
+    this.terrain = this.def.createTerrain();
     this.terrain.build();
-    this.airports = createAirports(this.terrain); // registers flat zones
+    this.airports = createAirports(this.terrain, this.def.airports); // registers flat zones
+    this.villages = new VillageField(this.terrain, this.def.villages);
+    this.terrain.villages = this.villages;
+    this.rivers = this.def.rivers();
+    this.roadNet = new RoadNet(this, this.def.lines(), this.rivers);
     this.root = new THREE.Group();
     this.root.name = 'world';
     scene.add(this.root);
     this.chunks = new TerrainChunks(this.terrain, this.root);
+    this.roads = new RoadLayer(this, this.roadNet, this.chunks, this.root);
+    this.traffic = new Traffic(this.root);
+    this.roads.traffic = this.traffic;
     this.ready = false;
 
     this.waterMat = new THREE.MeshPhongMaterial({ color: '#3d9ac6', specular: '#556677', shininess: 40, flatShading: true });
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(WORLD_SIZE * 3, WORLD_SIZE * 3), this.waterMat);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(WORLD_SIZE * 3, 400000), Math.max(WORLD_SIZE * 3, 400000)), this.waterMat);
     water.rotation.x = -Math.PI / 2;
     water.receiveShadow = true;
     water.name = 'water';
     this.root.add(water);
     // lakes: flat water at their level (the terrain inside is carved deeper)
     const U = GEO.proj.unit;
-    for (const lk of this.terrain.lakes) {
+    for (const lk of this.terrain.lakes || []) {
       if (lk.level <= 0) continue;
       const toV = (r) => { const v = []; for (let k = 0; k < r.length; k += 2) v.push(new THREE.Vector2(r[k] * U, -r[k + 1] * U)); return v; };
       const shape = new THREE.Shape(toV(lk.rings[0]));
@@ -50,7 +67,7 @@ export class World {
       this.root.add(m);
     }
 
-    this.sky = new Sky(scene);
+    this.sky = sky || new Sky(scene);
     this.scenery = new Scenery(scene, this);
     this.wind = { fromDeg: 240, speed: 0, gust: 0 };
     this.time = 0;
@@ -61,6 +78,7 @@ export class World {
   prepare(pos) {
     if (!this.ready) { this.chunks.init(pos); this.ready = true; }
     else while (this.chunks.update(pos, 64) > 0);
+    this.roads.flush();
     this.scenery.updateFocus(pos, true);
   }
 
@@ -76,6 +94,7 @@ export class World {
   setEnvironment({ time = 'noon', clouds = 'few', wind = 'calm' } = {}) {
     this.sky.apply(time, clouds === 'many' ? 0.75 : 1);
     this.waterMat.color.set(this.sky.preset.water);
+    this.roads.setWaterColor(this.sky.preset.water);
     this.scenery.buildClouds(clouds, clouds === 'many' ? 17 : 5);
     const ws = { calm: 0, light: 5, strong: 11 }[wind] ?? 0;
     this.wind.speed = ws;
@@ -141,10 +160,22 @@ export class World {
     this.time += dt;
     if (focus && this.ready) {
       this.chunks.update(focus, 2);
+      if ((this._flushT = (this._flushT || 0) + dt) > 0.5) { this._flushT = 0; this.roads.flush(); }
       this.scenery.updateFocus(focus, false);
     }
     for (const ap of this.airports) ap.updateWindsock(this.wind.fromDeg, this.wind.speed, this.time);
     this.scenery.update(dt, this.time, focus);
+    this.traffic.update(dt);
+  }
+
+  /** remove everything of this map from the scene (the sky stays) */
+  dispose() {
+    this.roads.dispose();
+    this.traffic.dispose();
+    this.chunks.dispose();
+    this.scenery.dispose();
+    this.root.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.scene.remove(this.root);
   }
 
   /** Pre-rendered top-down map used by the GPS moving map. */
@@ -173,18 +204,36 @@ export class World {
       }
     }
     ctx.putImageData(img, 0, 0);
+    const scale = size / WORLD_SIZE;
+    const M = (x, z) => [(x + HALF) * scale, (z + HALF) * scale];
+    // villages as small dots
+    ctx.fillStyle = 'rgba(150,132,108,0.55)';
+    for (const s of this.villages.sitesIn(-HALF, -HALF, HALF, HALF)) {
+      const [px, pz] = M(s.x, s.z);
+      ctx.beginPath(); ctx.arc(px, pz, Math.max(0.7, s.r * scale * 0.7), 0, Math.PI * 2); ctx.fill();
+    }
+    // motorways and federal roads
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [cls, color, w] of [[2, 'rgba(240,232,200,0.75)', 0.9], [1, '#e8a634', Math.max(1.4, size / 1400)]]) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = w;
+      for (const l of this.roadNet.lines) {
+        if (l.cls !== cls) continue;
+        ctx.beginPath();
+        for (let k = 0; k < l.pts.length; k += 2) { const [px, pz] = M(l.pts[k], l.pts[k + 1]); if (k) ctx.lineTo(px, pz); else ctx.moveTo(px, pz); }
+        ctx.stroke();
+      }
+    }
     // unlabelled copy for the big map (Tab), which draws its own crisp labels
     const base = document.createElement('canvas');
     base.width = base.height = size;
     base.getContext('2d').drawImage(c, 0, 0);
     this.mapBase = base;
-    const scale = size / WORLD_SIZE;
-    const M = (x, z) => [(x + HALF) * scale, (z + HALF) * scale];
     // cities
     ctx.font = `bold ${Math.round(size / 150)}px sans-serif`;
     ctx.textAlign = 'center';
     for (const cty of t.cities) {
-      if (cty.r < 600) continue;
+      if (cty.r < (this.id === 'island' ? 300 : 600)) continue;
       const [cx, cz] = M(cty.x, cty.z);
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.fillText(cty.name, cx, cz - Math.max(4, cty.r * scale) - 2);

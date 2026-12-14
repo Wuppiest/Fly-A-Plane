@@ -1,7 +1,6 @@
 // Full-screen map (Tab). North up, centred on the aircraft; mouse wheel or
 // pinch zooms from the whole country down to a few kilometres.
-import { HALF, WORLD_SIZE } from './world/terrain.js';
-import { GEO } from './world/geodata.js';
+import { HALF, WORLD_SIZE } from './world/dims.js';
 
 const NM = 1852;
 
@@ -83,18 +82,31 @@ export class MapView {
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(img, X(-HALF), Y(-HALF), WORLD_SIZE * sc, WORLD_SIZE * sc);
     }
-    // rivers as crisp lines
-    const U = GEO.proj.unit;
-    ctx.strokeStyle = 'rgba(70,140,205,0.9)';
+    // rivers and roads as crisp lines
     ctx.lineCap = ctx.lineJoin = 'round';
-    for (const r of GEO.rivers) {
-      ctx.lineWidth = Math.max(1 * u, [0, 40, 60, 95][r.w] * sc);
+    const poly = (pts) => {
       ctx.beginPath();
-      for (let k = 0; k < r.pts.length; k += 2) {
-        const px = X(r.pts[k] * U), py = Y(r.pts[k + 1] * U);
+      for (let k = 0; k < pts.length; k += 2) {
+        const px = X(pts[k]), py = Y(pts[k + 1]);
         if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       }
       ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(70,140,205,0.9)';
+    for (const r of world.rivers) { ctx.lineWidth = Math.max(1 * u, [0, 40, 60, 95][r.w] * sc); poly(r.pts); }
+    const lines = world.roadNet.lines;
+    if (this.zoom > 2.2) {
+      ctx.strokeStyle = 'rgba(70,60,55,0.55)';
+      ctx.setLineDash([4 * u, 3 * u]);
+      ctx.lineWidth = 1.2 * u;
+      for (const l of lines) if (l.cls === 5) poly(l.pts);
+      ctx.setLineDash([]);
+    }
+    for (const [cls, color, w, minZoom] of [[3, 'rgba(235,235,225,0.7)', 1.1, 3], [2, 'rgba(250,240,200,0.85)', 1.5, 1.6], [1, '#f2b33d', 2.4, 0]]) {
+      if (this.zoom < minZoom) continue;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(w * u, (cls === 1 ? 26 : 11) * sc);
+      for (const l of lines) if (l.cls === cls) poly(l.pts);
     }
     // flown path
     if (this.trail.length > 1) {

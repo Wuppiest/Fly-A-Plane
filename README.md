@@ -1,4 +1,4 @@
-# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.1)
+# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.3)
 
 Low-Poly-Flugsimulator im Browser (Three.js). Es gibt im Flug keine Bildschirm-Einblendungen –
 alle Informationen liest du an den Instrumenten im Cockpit, am GPS und am Tablet an der
@@ -54,11 +54,19 @@ npm run build   # erzeugt dist/game.js
   Vierrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
   nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER). Bei beiden Großraumjets: Anflug mit
   ca. 35–45 % Schub, abfangen ab etwa 40–50 ft.
-- **Deutschland-Karte** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen
-  (Natural Earth, gemeinfrei), nachmodellierten Mittelgebirgen und Alpen, rund 90 Städten an ihren echten
-  Orten (dichte Innenstädte, Hochhäuser in Frankfurt, Berlin, Hamburg …) und Wahrzeichen wie Fernsehturm,
-  Kölner Dom, Elbphilharmonie, Brandenburger Tor und Neuschwanstein. Die Landschaft wird in Kacheln um
-  das Flugzeug herum nachgeladen.
+- **Zwei Karten** (Auswahl unter Freeflight → Karte): **Festland** (Deutschland und Nachbarländer) und
+  **Insel** (die 32 × 32 km große Ferieninsel mit 5 Flugplätzen). Das Tutorial spielt auf dem Festland.
+- **Festland** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen
+  (Natural Earth, gemeinfrei), nachmodellierten Mittelgebirgen und Alpen, rund 140 Städten und Orten an
+  ihren echten Stellen, echten Stadtflächen (Natural Earth Urban Areas, z. B. Ruhrgebiet, Rhein-Main),
+  Autobahnen, Bundesstraßen und Bahnstrecken (Natural Earth Roads/Railroads) mit Brücken über die
+  Flüsse und Autoverkehr auf den Autobahnen. Dazwischen Tausende Dörfer mit Kirche und Verbindungsstraßen,
+  Bauernhöfe, Gewerbegebiete, Solarparks, Windparks mit drehenden Rotoren (viele im Norden),
+  Felder in wechselnden Ausrichtungen und Wälder. Wahrzeichen: Fernsehtürme (Berlin, München, Stuttgart,
+  Düsseldorf, Hamburg, Frankfurt, Dortmund), Kölner Dom, Ulmer Münster, Michel, Elbphilharmonie,
+  Hamburger Hafen, Reichstag, Brandenburger Tor, Völkerschlachtdenkmal, Allianz Arena, Neuschwanstein,
+  Braunkohlekraftwerke mit Kühltürmen im Rheinland und in der Lausitz. Die Landschaft wird in Kacheln
+  um das Flugzeug herum nachgeladen.
 - **22 Flughäfen** an ihren echten Positionen und mit echten Pistenrichtungen und -längen: Drehkreuze mit
   Parallelpisten (FRA, MUC, BER, AMS), große Flughäfen (HAM, DUS, CGN, STR, HAJ, LEJ, NUE, BRE, BRU, ZRH,
   VIE, PRG), Regionalflughäfen (FDH, INN, Sylt, Freiburg) und Graspisten (Wasserkuppe, Rügen).
@@ -98,6 +106,10 @@ npm run build   # erzeugt dist/game.js
   über dem eingeebneten Gelände), Pistenmarkierungen sind in die Textur gemalt statt als Decals
   aufgelegt, das Gelände wird an der Küste vom Wasserspiegel weggeschoben, Cockpit-Teile liegen
   in festen Millimeter-Ebenen, und der Renderer nutzt einen logarithmischen Tiefenpuffer.
+- Straßen, Bahnstrecken und Flüsse sind Bänder, die exakt auf der jeweiligen Detailstufe ihrer
+  Geländekachel liegen (beim Wechsel der Stufe werden sie neu gebaut), knapp darüber angehoben und
+  im Shader minimal zur Kamera verschoben; jede Straßenklasse hat ihre eigene Höhe, damit sich auch
+  Kreuzungen nie überlagern.
 - Die Bodenhöhe für die Physik wird exakt aus den gerenderten Dreiecken berechnet, die Räder
   stehen also immer sichtbar auf dem Boden.
 - Weitere Flugzeuge lassen sich über eine Spezifikation (wie `src/aircraft/cessna172.js` oder `src/aircraft/raptor.js`)
