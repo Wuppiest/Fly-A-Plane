@@ -4,6 +4,7 @@
 // calls). Every level samples the same vertex heights, so a coarse mesh only
 // drops vertices; small gaps between levels are hidden by skirts.
 import * as THREE from 'three';
+import { SNOW, snowify } from './snow.js';
 import { HALF, CELL, VN } from './dims.js';
 
 export const CHUNK_CELLS = 64; // 8 km
@@ -25,7 +26,7 @@ export class TerrainChunks {
     this.group.name = 'terrain';
     parent.add(this.group);
     // double sided: the skirts face either way
-    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+    this.mat = snowify(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }), 0.55, 0.8);
     const NC = (this.NC = Math.round(VN / CHUNK_CELLS)); // chunks per side
     const NS = (this.NS = Math.ceil(NC / ST));
     this.chunks = [];

@@ -3,6 +3,7 @@
 // (deterministic per chunk, so they always look the same); landmarks and
 // boats are placed once at their real spots.
 import * as THREE from 'three';
+import { SNOW, snowify } from './snow.js';
 import { Merger, lambert, paint } from '../util/geo.js';
 import { mulberry32 } from '../util/noise.js';
 import { HALF, CELL } from './dims.js';
@@ -129,7 +130,7 @@ export class Scenery {
     this.group = new THREE.Group();
     this.group.name = 'scenery';
     scene.add(this.group);
-    this.mat = lambert('#ffffff', { vertexColors: true });
+    this.mat = snowify(lambert('#ffffff', { vertexColors: true }), 0.3, 0.55);
     this.geo = {
       pine: pineGeometry(), round: roundTreeGeometry(), house: houseGeometry(), block: blockGeometry(), church: churchGeometry(),
       farm: farmGeometry(), tower: towerGeometry(), rotor: rotorGeometry(), panel: panelGeometry(),

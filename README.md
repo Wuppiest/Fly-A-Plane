@@ -104,6 +104,12 @@ npm run build   # erzeugt dist/game.js
   Parallelpisten (FRA, MUC, BER, AMS), große Flughäfen (HAM, DUS, CGN, STR, HAJ, LEJ, NUE, BRE, BRU, ZRH,
   VIE, PRG), Regionalflughäfen (FDH, INN, Sylt, Freiburg) und Graspisten (Wasserkuppe, Rügen).
   Flughäfen selbst sind in voller Größe gebaut, nur die Abstände dazwischen sind verkleinert.
+  An den großen Flughäfen führen Fluggastbrücken an die Türen der geparkten Jets; daneben stehen
+  Gepäckwagen, Förderband-Lader, Tank- und Cateringwagen und Schlepper. Auf der Vorfeldstraße
+  fahren Busse, Gepäckzüge, Tankwagen und Follow-me-Autos.
+- **Schnee:** In den Alpen liegt oberhalb von etwa 2000 m Schnee auf flachen Hängen. Bei Wetter
+  „Schnee“ wird die ganze Landschaft weiß (Bäume und Dächer eingeschlossen), Pisten und Straßen
+  bleiben geräumt; nach dem Schneefall taut es langsam wieder.
 - 6-DOF-Flugphysik mit Strömungsabriss, Bodeneffekt, Propellerstrahl, Wind/Böen,
   Fahrwerksfederung, Bremsen und Absturzerkennung; Landebewertung in ft/min
 - Synthetischer Sound: Motor, Propeller, Fahrtwind, Rollgeräusch, Überziehwarnung, Klappenmotor
@@ -182,7 +188,8 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
 - **Wetter:** Klar, Heiter, Wolkig, Bedeckt, Regen, Gewitter (Blitz + Donner), Nebel, Schnee;
   Regler für Windrichtung, Windstärke, Turbulenz, Sichtweite und Wolkenuntergrenze.
 - **Zeit:** Uhrzeit frei einstellbar, Zeit angehalten / Echtzeit / 10× / 100×.
-  Nachts leuchten Städte, Dörfer, Pisten-, Anflug- und Vorfeldbefeuerung; Sterne und Mond.
+  Nachts leuchten Städte, Dörfer, Pisten-, Anflug- und Vorfeldbefeuerung, Autobahnen (Laternen,
+  Scheinwerfer und Rücklichter); Sterne und Mond.
 - **Autopilot:** AP und A/THR (Autoschub); seitlich HDG (Kurs), NAV (direkt zum Ziel) oder
   APPR (automatische Landung auf der gewählten Piste); vertikal Höhe halten oder Steigrate.
   Jede Eingabe mit W/S/A/D trennt den Autopiloten, Leertaste/Shift den Autoschub.

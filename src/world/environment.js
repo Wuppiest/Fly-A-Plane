@@ -8,6 +8,7 @@
 //          overcast cloud deck, visibility, rain / snow and lightning; wind
 //          direction / speed and turbulence can be set on their own.
 import * as THREE from 'three';
+import { SNOW, snowify } from './snow.js';
 import { mulberry32, createNoise2D, clamp, smoothstep } from '../util/noise.js';
 
 const RAD = Math.PI / 180;
@@ -239,6 +240,7 @@ export class Environment {
     this.deck.set(p.deck ? this.cloudBase : null, p.storm ? 900 : 420);
     this.aboveDeck = false;
     this.precip.set(p.precip, p.amount || 0);
+    SNOW.target = p.precip === 'snow' ? 1 : 0;
     this.apply();
     this.emit();
   }

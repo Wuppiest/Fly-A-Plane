@@ -22,6 +22,7 @@ export class NightLights {
     this.chunks = new Map();
     this.level = 0;
     this.group.visible = false;
+    this.indexMotorways();
     this.buildAirports();
   }
 
@@ -40,6 +41,23 @@ export class NightLights {
     g.computeBoundingSphere();
     const p = new THREE.Points(g, mat);
     return p;
+  }
+
+  /** motorway segments sorted into the light chunks (for street lamps and car lights) */
+  indexMotorways() {
+    this.mw = new Map();
+    const lines = this.world.roadNet ? this.world.roadNet.lines : [];
+    for (const l of lines) {
+      if (l.cls !== 1) continue;
+      const p = l.pts;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const mx = (p[k] + p[k + 2]) / 2, mz = (p[k + 1] + p[k + 3]) / 2;
+        const key = Math.floor((mx + HALF) / CH) * 1000 + Math.floor((mz + HALF) / CH);
+        let a = this.mw.get(key);
+        if (!a) this.mw.set(key, (a = []));
+        a.push(p[k], p[k + 1], p[k + 2], p[k + 3]);
+      }
+    }
   }
 
   buildChunk(i, j) {
@@ -67,6 +85,26 @@ export class NightLights {
       for (let k = 0; k < n; k++) {
         const a = rand() * Math.PI * 2, r = Math.sqrt(rand()) * s.r * 0.85;
         add(s.x + Math.cos(a) * r, s.z + Math.sin(a) * r, 5, COLS[Math.floor(rand() * 4)]);
+      }
+    }
+    // motorways: sodium lamps on both sides, white head lights and red tail lights on the lanes
+    const seg = this.mw.get(i * 1000 + j);
+    if (seg) {
+      const lamp = new THREE.Color('#ffb04a'), head = new THREE.Color('#fff4dc'), tail = new THREE.Color('#ff2a1a');
+      let carry = 0;
+      for (let k = 0; k < seg.length; k += 4) {
+        const ax = seg[k], az = seg[k + 1], dx = seg[k + 2] - ax, dz = seg[k + 3] - az;
+        const len = Math.hypot(dx, dz);
+        if (len < 1) continue;
+        const ux = dx / len, uz = dz / len, nx = -uz, nz = ux;
+        for (let d = carry; d < len; d += 60) {
+          const x = ax + ux * d, z = az + uz * d;
+          for (const o of [-13, 13]) add(x + nx * o, z + nz * o, 9, lamp);
+          // a car every few lamps, driving on the right (head lights toward us on one side)
+          if (rand() < 0.45) add(x + nx * 5 + ux * rand() * 50, z + nz * 5 + uz * rand() * 50, 1.2, head);
+          if (rand() < 0.45) add(x - nx * 5 + ux * rand() * 50, z - nz * 5 + uz * rand() * 50, 1.2, tail);
+        }
+        carry = (carry + 60 - (len % 60)) % 60;
       }
     }
     if (!pos.length) return null;

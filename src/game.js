@@ -1,3 +1,4 @@
+import { SNOW } from './world/snow.js';
 import * as THREE from 'three';
 import { World } from './world/world.js';
 import { PlayerAircraft } from './aircraft/player.js';
@@ -330,6 +331,7 @@ export class Game {
     this.audio.init();
     this.world.env.refElev = this.world.airportById(cfg.airport).elev;
     if (!keepEnv) this.world.setEnvironment({ time: cfg.time, clouds: cfg.clouds, wind: cfg.wind });
+    SNOW.amount.value = SNOW.target; // a new flight starts with the ground already covered (or bare)
     this._env = null;
     const ap = this.world.airportById(cfg.airport);
     this.startAirport = ap;

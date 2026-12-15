@@ -466,16 +466,30 @@ export class Airport {
     // parked airliners (one merged mesh)
     const apronH = this.surface === 'grass' ? H_GRASS_RWY - 0.05 : H_APRON;
     rec.kind = 'Flugzeug'; rec.hard = 0.8;
+    const gates = [];
     for (const [s, t, yaw] of jets) {
-      if (rand() < 0.2) continue;
+      if (rand() < 0.2) { gates.push({ x: t, z: -s, yaw, k: 1, has: false }); continue; }
       const big = rand() < 0.15;
-      addParkedJet(mg, rand, t, apronH, -s, yaw, big ? 1.35 : 1, { variant: big ? (rand() < 0.5 ? 'jumbo' : 'super') : 'twin' });
+      const k = big ? 1.35 : 1, back = 19.5 * (k - 1); // keep the nose clear of the wall
+      const x = t + back * Math.sin(yaw), z = -s + back * Math.cos(yaw);
+      addParkedJet(mg, rand, x, apronH, z, yaw, k, { variant: big ? (rand() < 0.5 ? 'jumbo' : 'super') : 'twin' });
+      gates.push({ x, z, yaw, k, has: true });
     }
     stopRec();
+    // jet bridges and ground service vehicles at the gates
+    if (gates.length) {
+      const wall = this.size === 'hub' ? 24 : 30; // nose-side distance to the pier / terminal wall
+      for (const gt of gates) {
+        const wl = wall + 19.5 * (gt.k - 1);
+        addJetBridge(mg, this.obstacleLayer, gt, wl, apronH);
+        if (gt.has) addGateVehicles(mg, rand, gt, apronH, wl);
+      }
+    }
     const struct = mg.mesh(lambert('#ffffff', { vertexColors: true }));
     struct.castShadow = true;
     struct.receiveShadow = true;
     g.add(struct);
+    this.buildServiceTraffic(g, rand, apronH, ap, bt, sd);
 
     // parked light aircraft
     if (parkedPlaneFactory) {
@@ -515,6 +529,65 @@ export class Airport {
     this.sockPivot = pivot;
     this.group = g;
     return g;
+  }
+
+  /** a few vehicles driving loops along the apron service road */
+  buildServiceTraffic(g, rand, apronH, ap, bt, sd) {
+    this.vehicles = [];
+    let tRoad, n, s0 = ap.s0 + 25, s1 = ap.s1 - 25;
+    if (this.size === 'hub') { tRoad = bt - sd * 157; n = 5; }
+    else if (this.size === 'large') { tRoad = bt - sd * 66; n = 3; }
+    else if (this.size === 'medium') { tRoad = (ap.t0 + ap.t1) / 2; n = 1; s0 = ap.s0 + 15; s1 = ap.s1 - 15; }
+    else return;
+    if (this.surface === 'grass') return;
+    // closed loop: out on one lane, back on the other (lanes 3.5 m either side)
+    const path = [[tRoad - 3.5, -s0], [tRoad - 3.5, -s1], [tRoad + 3.5, -s1], [tRoad + 3.5, -s0]];
+    const seg = [];
+    let L = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = path[i], b = path[(i + 1) % 4];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      seg.push({ a, b, l0: L, len });
+      L += len;
+    }
+    const kinds = ['baggage', 'bus', 'car', 'fuel', 'tug', 'catering'];
+    const mat = lambert('#ffffff', { vertexColors: true });
+    for (let i = 0; i < n; i++) {
+      const kind = this.size === 'medium' ? 'car' : kinds[i % kinds.length];
+      const units = [];
+      const cnt = kind === 'baggage' ? 4 : 1;
+      for (let u = 0; u < cnt; u++) {
+        const m = new Merger();
+        buildVehicle(m, kind === 'baggage' ? (u === 0 ? 'tug' : 'cart') : kind, new THREE.Matrix4());
+        const mesh = m.mesh(mat);
+        mesh.castShadow = true;
+        mesh.rotation.order = 'YXZ';
+        g.add(mesh);
+        units.push({ mesh, gap: u === 0 ? 0 : 1.6 + u * 3.0 });
+      }
+      this.vehicles.push({ units, seg, L, p: (i / n) * L + rand() * 30, v: kind === 'bus' ? 7 : 5 + rand() * 4, y: apronH });
+    }
+  }
+
+  updateVehicles(dt) {
+    if (!this.vehicles || !this.group || !this.group.visible) return;
+    for (const v of this.vehicles) {
+      v.p = (v.p + v.v * dt) % v.L;
+      for (const u of v.units) {
+        let q = v.p - u.gap;
+        if (q < 0) q += v.L;
+        let sg = v.seg[0];
+        for (const s of v.seg) if (q >= s.l0) sg = s;
+        const f = (q - sg.l0) / sg.len;
+        const dx = sg.b[0] - sg.a[0], dz = sg.b[1] - sg.a[1];
+        u.mesh.position.set(sg.a[0] + dx * f, v.y, sg.a[1] + dz * f);
+        // nose of a vehicle model points to -z: heading from the segment direction
+        const want = Math.atan2(-dx, -dz);
+        let d = want - u.mesh.rotation.y;
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        u.mesh.rotation.y += d * Math.min(1, dt * 3.5);
+      }
+    }
   }
 
   updateWindsock(windFromDeg, windSpeed, time) {
@@ -581,6 +654,136 @@ export function addParkedJet(mg, rand, x, y, z, yaw, k, { livery = null, part = 
   put(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 8), '#222', 0, 0.22, -11.5, 0, 0, Math.PI / 2, true);
   put(new THREE.BoxGeometry(0.2, 1.2, 0.2), '#888', 0, 0.8, -11.5, 0, 0, 0, true);
   for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2, 0, 0, 0, true);
+}
+
+/**
+ * Low-poly ground vehicle (nose toward -z, ground at y = 0) into a merger.
+ * kinds: tug, cart, fuel, catering, belt, bus, car
+ */
+export function buildVehicle(mg, kind, matrix) {
+  const put = (w, h, d, color, x, y, z, rx = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (rx) g.rotateX(rx);
+    g.translate(x, y, z);
+    mg.add(g, color, matrix);
+  };
+  const wheels = (hw, zs, r = 0.42) => { for (const z of zs) for (const sx of [-1, 1]) put(0.32, r * 2, r * 2, '#1b1d20', sx * hw, r, z); };
+  switch (kind) {
+    case 'tug':
+      put(1.8, 0.8, 3.0, '#f0c02c', 0, 0.75, 0);
+      put(1.5, 0.95, 1.1, '#262b31', 0, 1.6, 0.7);
+      put(1.6, 0.12, 1.25, '#f0c02c', 0, 2.12, 0.7);
+      wheels(0.95, [-0.95, 0.95], 0.4);
+      break;
+    case 'cart':
+      put(1.4, 0.25, 2.3, '#4d545b', 0, 0.55, 0);
+      put(1.34, 1.1, 2.1, '#8f99a3', 0, 1.25, 0);
+      put(1.4, 0.1, 2.2, '#2f6db0', 0, 1.85, 0);
+      put(0.12, 0.12, 0.8, '#333', 0, 0.55, -1.5);
+      wheels(0.62, [-0.75, 0.75], 0.27);
+      break;
+    case 'fuel':
+      put(2.2, 0.5, 7.0, '#2e3238', 0, 0.75, 0);
+      put(2.3, 1.7, 1.8, '#f3f3f0', 0, 1.75, -2.6);
+      put(2.32, 0.55, 1.2, '#263240', 0, 2.05, -2.9);
+      put(2.2, 1.7, 4.6, '#e9e9e4', 0, 2.0, 0.9);
+      put(2.24, 0.3, 4.62, '#d23a2a', 0, 1.55, 0.9);
+      wheels(1.1, [-2.6, 0.6, 2.3], 0.5);
+      break;
+    case 'catering':
+      put(2.2, 0.5, 6.4, '#2e3238', 0, 0.75, 0);
+      put(2.3, 1.7, 1.8, '#f3f3f0', 0, 1.75, -2.3);
+      put(2.32, 0.55, 1.2, '#263240', 0, 2.05, -2.6);
+      put(1.5, 1.7, 0.25, '#7b8086', 0, 2.0, 1.0, 0.55);
+      put(2.4, 2.3, 4.0, '#f4f4f2', 0, 4.1, 1.0);
+      put(2.44, 0.4, 4.02, '#2f6db0', 0, 3.3, 1.0);
+      wheels(1.1, [-2.3, 2.1], 0.48);
+      break;
+    case 'belt':
+      put(1.7, 0.6, 4.2, '#e7e7e2', 0, 0.75, 0);
+      put(1.2, 0.9, 1.2, '#262b31', -0.2, 1.5, 1.2);
+      put(0.9, 0.18, 6.4, '#2a2c2f', 0.35, 1.9, -0.6, 0.36);
+      wheels(0.9, [-1.3, 1.3], 0.4);
+      break;
+    case 'bus':
+      put(2.6, 2.7, 12, '#2f6db0', 0, 1.75, 0);
+      put(2.64, 1.0, 11.2, '#223241', 0, 2.25, 0.2);
+      put(2.4, 0.1, 11.6, '#e9edf0', 0, 3.15, 0);
+      wheels(1.25, [-4.2, 4.2], 0.5);
+      break;
+    default: // follow-me car
+      put(1.8, 0.75, 4.2, '#f2d01b', 0, 0.75, 0);
+      put(1.6, 0.65, 2.1, '#1f252b', 0, 1.45, 0.3);
+      put(1.65, 0.1, 2.15, '#f2d01b', 0, 1.82, 0.3);
+      put(1.4, 0.55, 0.2, '#1d1d1d', 0, 2.15, 0.3);
+      wheels(0.9, [-1.3, 1.3], 0.36);
+  }
+}
+
+/**
+ * Jet bridge from the terminal / pier wall to the front left door of the gate
+ * (gate: jet position x, z and yaw in the airport frame, size factor k).
+ */
+function addJetBridge(mg, layer, gt, wall, y0) {
+  const { x, z, yaw, k } = gt;
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const W = (lx, lz) => [x + lx * c + lz * sn, z - lx * sn + lz * c];
+  const [sx, sz] = W(-9, -wall + 2.8); // rotunda centre, just off the wall
+  const [ex, ez] = W(-2 * k - 2.2, -13 * k); // cab centre beside the door
+  const dx = ex - sx, dz = ez - sz, len = Math.hypot(dx, dz);
+  const ry = Math.atan2(-dz, dx); // box x axis along the bridge
+  const ux = dx / len, uz = dz / len;
+  const fy = y0 + 2.55 * k; // floor at the door sill
+  const H = 2.7, hy = fy + H / 2;
+  // rotunda on its column
+  mg.addAt(new THREE.CylinderGeometry(2.4, 2.4, H + 0.3, 10), '#cdd2d6', sx, hy, sz);
+  mg.addAt(new THREE.CylinderGeometry(0.6, 0.7, fy - y0, 8), '#8d9399', sx, (fy + y0) / 2, sz);
+  // telescopic tunnel: two sections, the outer one slightly bigger
+  const l1 = len * 0.55, l2 = len - l1 + 0.6;
+  const m1x = sx + ux * (l1 / 2 + 1.6), m1z = sz + uz * (l1 / 2 + 1.6);
+  const m2x = sx + ux * (l1 + 1.6 + l2 / 2 - 0.6), m2z = sz + uz * (l1 + 1.6 + l2 / 2 - 0.6);
+  mg.box(l1, H, 2.5, '#d8dbde', m1x, hy, m1z, 0, ry, 0);
+  mg.box(l1 * 0.98, 0.7, 2.56, '#4c5966', m1x, hy + 0.35, m1z, 0, ry, 0);
+  mg.box(l2, H + 0.2, 2.75, '#e1e3e5', m2x, hy + 0.05, m2z, 0, ry, 0);
+  mg.box(l2 * 0.98, 0.7, 2.81, '#4c5966', m2x, hy + 0.4, m2z, 0, ry, 0);
+  // cab with bellows toward the door
+  const cx = ex + ux * 0.4, cz = ez + uz * 0.4;
+  mg.box(3.0, H + 0.5, 3.6, '#c6cacf', cx, hy + 0.1, cz, 0, ry, 0);
+  mg.box(1.0, H + 0.3, 3.0, '#2a2e33', cx + ux * 1.9, hy + 0.05, cz + uz * 1.9, 0, ry, 0);
+  // drive column with wheel bogie under the outer section
+  const qx = sx + ux * (len * 0.72), qz = sz + uz * (len * 0.72);
+  for (const o of [-0.8, 0.8]) {
+    const px = qx - uz * o, pz = qz + ux * o;
+    mg.addAt(new THREE.CylinderGeometry(0.22, 0.22, fy - y0 - 0.4, 6), '#7f858b', px, y0 + (fy - y0) / 2 + 0.1, pz);
+  }
+  mg.box(1.4, 0.5, 2.6, '#55595e', qx, y0 + 0.75, qz, 0, ry, 0);
+  for (const o of [-1.0, 1.0]) mg.box(0.9, 0.9, 0.4, '#1b1d20', qx - uz * o, y0 + 0.45, qz + ux * o, 0, ry, 0);
+  // collision: one oriented box along the tunnel, one for the rotunda
+  if (layer) {
+    const mx = (sx + ex) / 2, mz = (sz + ez) / 2;
+    layer.add({ type: 'box', x: mx, z: mz, y0: fy - 0.2, y1: fy + H + 0.4, hx: len / 2 + 1.5, hz: 1.5, c: Math.cos(ry), s: Math.sin(ry), hard: 0.8, kind: 'Fluggastbrücke' });
+    layer.add({ type: 'box', x: qx, z: qz, y0, y1: fy, hx: 1.2, hz: 1.4, c: Math.cos(ry), s: Math.sin(ry), hard: 0.8, kind: 'Fluggastbrücke' });
+  }
+}
+
+/** service vehicles around a parked jet (static, merged) */
+function addGateVehicles(mg, rand, gt, y0, wall) {
+  const { x, z, yaw, k } = gt;
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  const put = (kind, lx, lz, lyaw) => {
+    const wx = x + lx * c + lz * sn, wz = z - lx * sn + lz * c;
+    const m = new THREE.Matrix4().compose(new THREE.Vector3(wx, y0, wz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw + lyaw, 0)), new THREE.Vector3(1, 1, 1));
+    buildVehicle(mg, kind, m);
+  };
+  // right side (local +x): belt loader at the forward hold, baggage train, fuel truck at the wing
+  if (rand() < 0.8) {
+    put('belt', 2.0 * k + 3.6, -7.5 * k, Math.PI / 2);
+    const n = 2 + Math.floor(rand() * 3);
+    for (let i = 0; i < n; i++) put(i === 0 ? 'tug' : 'cart', 6.5 * k, -10 * k + 3.4 + i * 3.0, 0);
+  }
+  if (rand() < 0.55) put('fuel', 13 * k, -6 * k, 0.1); // ahead of the wing, outboard of the engines
+  if (rand() < 0.45) put('catering', 2.0 * k + 3.4, 9.5 * k, -Math.PI / 2);
+  if (19.5 * k + 4.5 < wall && rand() < 0.5) put('tug', 0, -19.5 * k - 2.2, 0); // pushback tug in front of the nose
 }
 
 export function createAirports(terrain, defs = AIRPORT_DEFS) {

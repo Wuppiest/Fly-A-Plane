@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SNOW, snowify } from './snow.js';
 import { HALF, WORLD_SIZE, setWorldSize } from './dims.js';
 import { TerrainChunks } from './terrainChunks.js';
 import { createAirports } from './airports.js';
@@ -33,6 +34,7 @@ export class World {
     this.id = this.def.id;
     setWorldSize(this.def.size);
     this.terrain = this.def.createTerrain();
+    SNOW.line.value = this.id === 'island' ? 1000 : 2000; // permanent snow on flat ground above this
     this.terrain.build();
     this.airports = createAirports(this.terrain, this.def.airports); // registers flat zones
     this.villages = new VillageField(this.terrain, this.def.villages);
@@ -181,6 +183,7 @@ export class World {
   update(dt, focus, vel = null, minDist = 6) {
     this.time += dt;
     this.env.update(dt, focus, vel, minDist);
+    SNOW.update(dt);
     if (this.nightLights) this.nightLights.update(focus);
     if (focus && this.ready) {
       this.chunks.update(focus, 2);
@@ -188,6 +191,7 @@ export class World {
       this.scenery.updateFocus(focus, false);
     }
     for (const ap of this.airports) ap.updateWindsock(this.wind.fromDeg, this.wind.speed, this.time);
+    for (const ap of this.airports) ap.updateVehicles(dt);
     this.scenery.update(dt, this.time, focus);
     this.traffic.update(dt);
   }
