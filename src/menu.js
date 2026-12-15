@@ -181,6 +181,7 @@ export class Menu {
     bind('#set-voice', 'voice');
     bind('#set-traffic', 'traffic');
     bind('#set-radio', 'radioVoice');
+    bind('#set-callouts', 'callouts');
   }
 
   show(name) {

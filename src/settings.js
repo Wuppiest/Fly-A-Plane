@@ -14,6 +14,7 @@ export const DEFAULTS = {
   hud: false, // Bildschirm-Anzeigen (an/aus über die Tab-Leiste)
   traffic: 'normal', // off | few | normal | many
   radioVoice: false, // Funksprüche vorlesen
+  callouts: true, // Höhenansagen im Cockpit (Verkehrsflugzeuge)
   mode: 'realistic', // realistic | arcade (unzerstörbar)
   assist: true, // Flughilfe: Kurvenhilfe, Flächen-Nivellierung, automatische Koordination
 };

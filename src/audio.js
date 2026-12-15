@@ -75,6 +75,23 @@ export class AudioEngine {
     this.abFilter = ctx.createBiquadFilter(); this.abFilter.type = 'lowpass'; this.abFilter.frequency.value = 160;
     this.abGain = ctx.createGain(); this.abGain.gain.value = 0;
     an.connect(this.abFilter); this.abFilter.connect(this.abGain); this.abGain.connect(this.master);
+    // gear: hydraulic pump whine while the gear travels
+    this.gearOsc = ctx.createOscillator(); this.gearOsc.type = 'sawtooth'; this.gearOsc.frequency.value = 95;
+    const gearF = ctx.createBiquadFilter(); gearF.type = 'lowpass'; gearF.frequency.value = 420; gearF.Q.value = 2;
+    this.gearGain = ctx.createGain(); this.gearGain.gain.value = 0;
+    this.gearOsc.connect(gearF); gearF.connect(this.gearGain); this.gearGain.connect(this.cabin); this.gearOsc.start();
+    // airframe buffet: spoilers / speed brake and gear hanging in the wind
+    const bn = noise();
+    this.buffetFilter = ctx.createBiquadFilter(); this.buffetFilter.type = 'lowpass'; this.buffetFilter.frequency.value = 110; this.buffetFilter.Q.value = 1.5;
+    this.buffetGain = ctx.createGain(); this.buffetGain.gain.value = 0;
+    bn.connect(this.buffetFilter); this.buffetFilter.connect(this.buffetGain); this.buffetGain.connect(this.master);
+    // rain drumming on the windscreen
+    const pn = noise();
+    this.rainFilter = ctx.createBiquadFilter(); this.rainFilter.type = 'highpass'; this.rainFilter.frequency.value = 2600;
+    this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
+    pn.connect(this.rainFilter); this.rainFilter.connect(this.rainGain); this.rainGain.connect(this.master);
+    this._gearWasMoving = false;
+    this.callouts = { said: {}, raOff: null, retard: false };
     this.ready = true;
   }
 
@@ -87,10 +104,10 @@ export class AudioEngine {
   mute(on) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
-    if (on) for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.windGain, this.rumbleGain, this.hornGain, this.flapGain, this.whineGain, this.abGain]) g.gain.setTargetAtTime(0, t, 0.08);
+    if (on) for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.windGain, this.rumbleGain, this.hornGain, this.flapGain, this.whineGain, this.abGain, this.gearGain, this.buffetGain, this.rainGain]) g.gain.setTargetAtTime(0, t, 0.08);
   }
 
-  update(fm) {
+  update(fm, extra = {}) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;
     const st = fm.state;
@@ -122,6 +139,83 @@ export class AudioEngine {
     this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.05);
     this.hornGain.gain.setTargetAtTime(st.stall && !fm.crashed ? 0.11 : 0, t, 0.03);
     this.flapGain.gain.setTargetAtTime(fm.flapsMoving ? 0.03 : 0, t, 0.05);
+    this.updateDetails(fm, t, v, extra);
+  }
+
+  /** gear pump and lock clunk, spoiler / gear buffet, reverser roar, rain, callouts */
+  updateDetails(fm, t, v, extra) {
+    const sp = fm.spec, st = fm.state;
+    const dead = fm.crashed;
+    // gear: pump whine while moving, a heavy clunk when it locks
+    const moving = !!fm.gearMoving && !dead;
+    this.gearGain.gain.setTargetAtTime(moving ? 0.035 : 0, t, 0.08);
+    this.gearOsc.frequency.setTargetAtTime(moving ? 95 + 25 * (fm.gearPos || 0) : 80, t, 0.3);
+    if (this._gearWasMoving && !moving && !dead) {
+      this.burst({ freq: 70, q: 0.8, dur: 0.35, gain: 0.45, type: 'lowpass', toCabin: true });
+      this.burst({ freq: 900, q: 1.5, dur: 0.08, gain: 0.12, toCabin: true });
+    }
+    this._gearWasMoving = moving;
+    // buffet: spoilers in the airflow, extended gear doors / legs
+    const q = (v / 75) ** 2;
+    const gearOut = sp.gear.retractable ? (fm.gearPos || 0) : 0;
+    const buffet = dead ? 0 : Math.min(0.5, q * ((fm.spoilers || 0) * 0.32 + gearOut * 0.07));
+    this.buffetGain.gain.setTargetAtTime(buffet, t, 0.12);
+    this.buffetFilter.frequency.setTargetAtTime(80 + 60 * Math.min(1, q), t, 0.2);
+    // thrust reverser: louder, lower roar
+    if ((fm.revPos || 0) > 0.05 && !dead) {
+      const r = fm.revPos;
+      this.engNoiseGain.gain.setTargetAtTime(0.05 + 0.32 * r * (0.4 + 0.6 * (fm.spool || 0)), t, 0.15);
+      this.engNoiseFilter.frequency.setTargetAtTime(180 + 260 * (fm.spool || 0), t, 0.15);
+    }
+    // rain on the glass (only heard inside, stronger with speed)
+    const wet = extra.wet || 0;
+    this.rainGain.gain.setTargetAtTime(dead ? 0 : wet * (extra.cockpit ? 0.05 : 0.015) * (0.6 + Math.min(0.8, v / 120)), t, 0.3);
+    this.updateCallouts(fm, st);
+  }
+
+  /** airliner radio-altitude callouts and "retard" (Airbus) on landing */
+  updateCallouts(fm, st) {
+    const sp = fm.spec;
+    const C = this.callouts;
+    if (!(sp.groundSpoilers && sp.engine.type === 'jet' && !sp.engine.turboprop && sp.fbw) || fm.crashed || !this.speech) return;
+    if (st.onGround) { C.said = {}; C.retard = false; return; }
+    // radio altitude above the lowest wheel (wheel gaps are only known with the gear down)
+    let gap = Infinity;
+    for (const wh of fm.wheels) if (wh.gap != null && (!wh.retractable || (fm.gearPos || 0) > 0.98)) gap = Math.min(gap, wh.gap);
+    const ra = gap < Infinity ? gap * 3.281 : st.aglFt;
+    if (ra > 1300) { C.said = {}; C.retard = false; return; }
+    const desc = st.vsFpm < -100;
+    const gearDown = !sp.gear.retractable || (fm.gearPos || 0) > 0.95;
+    if (!desc || !gearDown) return;
+    const calls = sp.boeing
+      ? [[1000, 'one thousand'], [500, 'five hundred'], [100, 'one hundred'], [50, 'fifty'], [40, 'forty'], [30, 'thirty'], [20, 'twenty'], [10, 'ten']]
+      : [[1000, 'one thousand'], [500, 'five hundred'], [100, 'hundred'], [50, 'fifty'], [40, 'forty'], [30, 'thirty'], [20, 'twenty'], [10, 'ten']];
+    // say only the lowest altitude just passed (skip the ones overtaken by a fast descent)
+    let next = null;
+    for (const [h, w] of calls) if (ra < h && !C.said[h]) { next = [h, w]; }
+    if (next) {
+      for (const [h] of calls) if (h >= next[0]) C.said[h] = true;
+      if (next[0] - ra < 60 || next[0] >= 500) this.speak(next[1]);
+    }
+    // Airbus: "retard" until the thrust levers are back at idle
+    if (!sp.boeing && ra < 20 && !C.retard && fm.controls.throttle > 0.05) { C.retard = true; setTimeout(() => this.speak('retard'), 700); }
+  }
+
+  /** short synthetic cockpit voice (English, like the real aircraft) */
+  speak(text) {
+    const S = window.speechSynthesis;
+    if (!S || !this.speech) return;
+    if (S.speaking) S.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    if (!this._enVoice) {
+      const vs = S.getVoices();
+      this._enVoice = vs.find((x) => /en[-_]US/i.test(x.lang)) || vs.find((x) => /^en/i.test(x.lang)) || null;
+    }
+    if (this._enVoice) u.voice = this._enVoice;
+    u.lang = 'en-US';
+    u.rate = 1.25; u.pitch = 0.75;
+    u.volume = Math.min(1, this.volume * 1.1);
+    S.speak(u);
   }
 
   /** glider variometer: beeps faster and higher the stronger the climb, a low tone in strong sink */

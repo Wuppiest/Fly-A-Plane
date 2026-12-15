@@ -11,7 +11,7 @@ import { paintByNormal } from '../util/geo.js';
 import { add, box, beam, mat, vcMat, surface, hinged, PROFILE_WEDGE, wheel, sideExtrude } from './modelkit.js';
 import { buildPilot } from './exterior.js';
 import { buildDeck } from './airlinerDeck.js';
-import { makeProfile, shellGeometry, capGeometry, hullTextures, liningHalfWidth, liningTop, LINING_SCALE } from './airlinerHull.js';
+import { makeProfile, shellGeometry, capGeometry, hullTextures, liningHalfWidth, liningTop, LINING_SCALE, cockpitMargin } from './airlinerHull.js';
 
 const D = Math.PI / 180;
 
@@ -51,6 +51,8 @@ export function buildAirliner(T, { interior = false } = {}) {
   // ---------------- fuselage: textured shell ----------------
   const prof = makeProfile(T.hull);
   const cockpit = cockpitOf(T);
+  // windscreen test for the rain drops (lining points inside a cockpit window)
+  parts.glassAt = (p) => cockpitMargin(cockpit.eye, cockpit.k, p.x, p.y, p.z) > 0.8;
   const split = cockpit.eye[2] + 1.6 * cockpit.k; // nose texture (cockpit windows) ends here
   const tex = hullTextures(T, prof, cockpit, split, interior);
   const kx = prof.kx;

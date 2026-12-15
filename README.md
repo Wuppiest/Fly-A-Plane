@@ -116,6 +116,12 @@ npm run build   # erzeugt dist/game.js
   auf die Piste. Federbeine federn ein, das Bugrad lenkt sichtbar mit, beim Aufsetzen auf Asphalt
   qualmen die Reifen. Die Fans der Triebwerke drehen sich mit der Drehzahl, bei der Schubumkehr
   gleiten die hinteren Verkleidungen nach hinten.
+- **Feinschliff:** Regentropfen und Schneeflocken auf der Frontscheibe, die mit der Fahrt nach oben
+  wandern; Verkehrsflugzeuge haben Scheibenwischer. Eigene Kondensstreifen ab etwa 7800 m (nur
+  Jets). Sonnenblendung mit Linsenreflexen, die vom Gelände, von Wolken und vom eigenen Cockpitrahmen
+  verdeckt wird. Geräusche: Hydraulik und Verriegeln des Fahrwerks, Rütteln von Spoilern und
+  ausgefahrenem Fahrwerk, Schubumkehr, Regen auf der Scheibe und Höhenansagen bei der Landung
+  („one thousand … fifty, forty, thirty, twenty, ten“, beim Airbus „retard“; abschaltbar).
 - **Schnee:** In den Alpen liegt oberhalb von etwa 2000 m Schnee auf flachen Hängen. Bei Wetter
   „Schnee“ wird die ganze Landschaft weiß (Bäume und Dächer eingeschlossen), Pisten und Straßen
   bleiben geräumt; nach dem Schneefall taut es langsam wieder.

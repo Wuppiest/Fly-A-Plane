@@ -402,6 +402,7 @@ export class Toolbar {
       <h5>Welt</h5>
       <div class="tb-set"><label>Flugverkehr</label>${seg('traffic', [['off', 'Aus'], ['few', 'Wenig'], ['normal', 'Normal'], ['many', 'Viel']])}</div>
       <div class="tb-set"><label>Funk vorlesen</label>${sw('radioVoice')}</div>
+      <div class="tb-set"><label>Cockpit-Ansagen<small>Höhenansagen bei der Landung (Airliner)</small></label>${sw('callouts')}</div>
       <h5>Szenario</h5>
       ${tut ? '<div class="tb-note">Im Tutorial ist das Szenario fest. Über Respawn startet die Lektion neu.</div>' : `
       ${seg('world', WORLD_LIST.map((x) => [x.id, x.name]))}
@@ -454,6 +455,7 @@ export class Toolbar {
       case 'assist': case 'maneuver': g.action(key); break;
       case 'hud': settings.hud = !settings.hud; saveSettings(); this.syncUi(); break;
       case 'radioVoice': settings.radioVoice = !settings.radioVoice; saveSettings(); if (!settings.radioVoice) g.voice.stop(); break;
+      case 'callouts': settings.callouts = !settings.callouts; saveSettings(); g.audio.speech = settings.callouts !== false; break;
       case 'traffic': settings.traffic = v; saveSettings(); break;
       case 'world': this.scn.world = v; this.fillScenarioAirports(); break;
       case 'start': this.scn.start = v; break;
@@ -466,7 +468,7 @@ export class Toolbar {
     if (!w.firstChild) return;
     const val = { mode: settings.mode || 'realistic', traffic: settings.traffic || 'normal', world: this.scn?.world, start: this.scn?.start };
     w.querySelectorAll('[data-seg]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === val[sg.dataset.seg])));
-    const on = { assist: fm.assist, maneuver: fm.maneuver, hud: !!settings.hud, radioVoice: !!settings.radioVoice };
+    const on = { assist: fm.assist, maneuver: fm.maneuver, hud: !!settings.hud, radioVoice: !!settings.radioVoice, callouts: settings.callouts !== false };
     w.querySelectorAll('[data-sw]').forEach((b) => b.classList.toggle('on', !!on[b.dataset.sw]));
   }
 }

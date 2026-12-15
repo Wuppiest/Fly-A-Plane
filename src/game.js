@@ -25,6 +25,7 @@ import { WORLDS } from './world/worlds.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
 import { DamageFx } from './fx/damageFx.js';
+import { SunGlare } from './fx/sunGlare.js';
 import { Traffic, RADIO_SPELL } from './world/traffic.js';
 import { DamageVisuals } from './aircraft/damageVisuals.js';
 import { smoothstep } from './util/noise.js';
@@ -68,6 +69,7 @@ export class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(settings.fov, 1, 0.03, 60000);
     this.menuCam = new THREE.PerspectiveCamera(55, 1, 1, 60000);
+    this.glare = new SunGlare(this.scene);
     this.input = new Input(canvas);
     this.audio = new AudioEngine();
     this.voice = new Voice();
@@ -196,6 +198,7 @@ export class Game {
     this.camera.updateProjectionMatrix();
     this.audio.setVolume(settings.volume);
     this.voice.enabled = !!settings.voice;
+    this.audio.speech = settings.callouts !== false;
     if (this.player) this.player.fm.assist = settings.assist !== false;
     this.resize();
   }
@@ -765,7 +768,7 @@ export class Game {
         const big = p.spec.fbw && p.spec.groundSpoilers;
         this.world.update(dt, this.camera.getWorldPosition(this._focus || (this._focus = new THREE.Vector3())), p.fm.vel, p.view === 'cockpit' ? (big ? 9 : 4.5) : 2.5);
         this.toolbar.update(dt);
-        this.audio.update(p.fm);
+        this.audio.update(p.fm, { wet: p.wet || 0, cockpit: p.view === 'cockpit' });
         this.updateTraffic(dt, p.fm);
       }
       // the explosion keeps burning behind the crash screen
@@ -775,6 +778,7 @@ export class Game {
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);
       this.world.sky.update(this.camera, p.fm.pos);
+      this.glare.update(dt, this.camera, this.world, p.model);
       this.hud.show(settings.hud && this.state === 'flying' && !this.crashCam && !p.fm.crashed);
       this.hud.update(dt, p, !!this.tutorial);
     } else if (this.state === 'menu') {
@@ -789,6 +793,7 @@ export class Game {
       this.menuCam.lookAt(cx + Math.cos(ta) * r * 0.35, cy + 60, cz + Math.sin(ta) * r * 0.35);
       this.world.update(dt, this.menuCam.position);
       this.world.sky.update(this.menuCam, this.menuCam.position);
+      this.glare.update(dt, this.menuCam, this.world, null);
       // the menu background has traffic too (no radio)
       if (this.traffic) {
         const f = this.menuFocus();

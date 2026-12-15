@@ -1,3 +1,6 @@
+import { RainGlass } from './rainGlass.js';
+import { Contrails } from '../fx/contrail.js';
+import { WEATHER_PRESETS } from '../world/environment.js';
 import * as THREE from 'three';
 import { FlightModel } from './flightModel.js';
 import { InstrumentPanel } from './instruments.js';
@@ -34,6 +37,7 @@ export class PlayerAircraft {
     this.bounds = new THREE.Box3().setFromObject(root);
     this.fm.damage.setBounds(this.bounds);
     this.panel = new InstrumentPanel(spec, parts, world, mapImage);
+    this.rain = new RainGlass(root, parts, spec);
     this.head = new THREE.Object3D();
     this.head.position.set(...spec.eye);
     this.head.rotation.order = 'YXZ';
@@ -61,6 +65,9 @@ export class PlayerAircraft {
     this.pilot = buildPilot(spec);
     root.add(this.pilot);
     this.updateLights = buildLights(spec, root, parts);
+    // own contrails (jets only): from the engine fans / nozzles
+    const jet = spec.engine && spec.engine.type === 'jet';
+    this.contrails = new Contrails(scene, jet ? (parts.fans || parts.flames || []) : []);
   }
 
   /** 'cockpit' or 'chase' */
@@ -73,6 +80,7 @@ export class PlayerAircraft {
 
   /** remove from the scene and free GPU buffers (when switching aircraft) */
   dispose(scene) {
+    this.contrails.dispose();
     scene.remove(this.model);
     this.model.traverse((o) => {
       if (o.geometry) o.geometry.dispose();
@@ -175,6 +183,13 @@ export class PlayerAircraft {
       }
     }
     this.updateLights(dt);
+    // rain / snow on the windscreen (below the cloud deck, cockpit view)
+    const env = this.world.env;
+    const wx = env && WEATHER_PRESETS[env.weather];
+    const wet = wx && wx.precip && !env.aboveDeck ? wx.amount || 0.6 : 0;
+    this.wet = wet;
+    this.contrails.update(dt, fm);
+    this.rain.update(dt, wet, fm.state.iasKt || 0, this.view === 'cockpit', wx && wx.precip === 'snow');
     if (this.pilot.visible) {
       const h = this.pilot.userData.head;
       h.rotation.y = approach(h.rotation.y, -c.aileron * 0.35 - c.rudder * 0.2, 1.5, dt);
