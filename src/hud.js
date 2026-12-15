@@ -18,6 +18,7 @@ const html = `
   </div>
   <div class="hud-warn" data-k="warn"></div>
   <div class="hud-flash" data-k="flash"></div>
+  <div class="hud-radio" data-k="radio"></div>
   <div class="hud-bottom">
     <div class="hud-card">
       <small>SCHUB</small>
@@ -116,6 +117,15 @@ export class ChaseHud {
     const fl = efb && efb.flash && efb.flash.until > performance.now() ? efb.flash : null;
     this.set('flash', fl ? fl.text : '');
     this.k.flash.classList.toggle('on', !!fl);
+    // radio log: the last messages of the past 20 s
+    const now = performance.now();
+    const log = efb && efb.radioLog ? efb.radioLog.filter((m) => now - m.t < 20000).slice(-3) : [];
+    const key = log.map((m) => m.t).join(',');
+    if (this._radioKey !== key) {
+      this._radioKey = key;
+      this.k.radio.innerHTML = log.map((m) => `<div><b>${m.who}</b> ${m.text}</div>`).join('');
+    }
+    this.k.radio.classList.toggle('on', log.length > 0);
     if (efb) {
       const p = efb.page;
       this.set('efbHead', p.header || '');

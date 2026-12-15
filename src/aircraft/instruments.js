@@ -550,9 +550,20 @@ function buildEfb() {
   let acc = 0;
   d.setPage = (p) => { d.page = { ...d.page, ...p }; d.dirty = true; };
   d.showFlash = (text, secs = 3, color = '#ffd34d') => { d.flash = { text, until: performance.now() + secs * 1000, color }; d.dirty = true; };
+  // tower radio: the latest message in a band above the footer, plus a short log
+  d.radio = null;
+  d.radioLog = [];
+  d.showRadio = (who, text) => {
+    const now = performance.now();
+    d.radio = { who, text, until: now + Math.max(5000, text.length * 90) };
+    d.radioLog.push({ who, text, t: now });
+    if (d.radioLog.length > 6) d.radioLog.shift();
+    d.dirty = true;
+  };
   d.update = (st, fm, dt) => {
     acc += dt;
     if (d.flash && performance.now() > d.flash.until) { d.flash = null; d.dirty = true; }
+    if (d.radio && performance.now() > d.radio.until) { d.radio = null; d.dirty = true; }
     if (!d.dirty && acc < 0.5) return;
     acc = 0;
     d.dirty = false;
@@ -574,6 +585,14 @@ function buildEfb() {
       ctx.fillStyle = '#e3e8ee'; ctx.fillRect(0, H - 62, W, 62);
       ctx.fillStyle = '#4b5b6b'; ctx.font = `28px ${FONT}`; ctx.textBaseline = 'middle';
       ctx.fillText(p.footer, 22, H - 31);
+    }
+    if (d.radio && !d.flash) {
+      ctx.fillStyle = '#16324f'; ctx.fillRect(0, H - 162, W, 100);
+      ctx.fillStyle = '#8cc8ff'; ctx.font = `bold 26px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText(`FUNK · ${d.radio.who}`, 20, H - 156);
+      ctx.fillStyle = '#ffffff'; ctx.font = `600 27px ${FONT}`;
+      const rl = wrapText(ctx, d.radio.text, W - 40);
+      rl.slice(0, 2).forEach((l, k) => ctx.fillText(l, 20, H - 124 + k * 30));
     }
     if (d.flash) {
       ctx.fillStyle = d.flash.color; ctx.fillRect(0, H - 150, W, 88);

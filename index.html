@@ -207,6 +207,10 @@
   @keyframes hudblink { 50% { opacity: .35; } }
   .hud-flash { position: absolute; top: 31%; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 14px; background: rgba(255,255,255,.85); color: var(--ink); text-shadow: none; font-size: 17px; display: none; white-space: nowrap; }
   .hud-flash.on { display: block; }
+  .hud-radio { position: absolute; top: 74px; right: 18px; width: min(380px, 42vw); display: none; flex-direction: column; gap: 6px; }
+  .hud-radio.on { display: flex; }
+  .hud-radio div { padding: 7px 12px; border-radius: 12px; background: rgba(16, 38, 62, .78); color: #fff; font-size: 13.5px; line-height: 1.35; text-shadow: none; }
+  .hud-radio b { color: #8cc8ff; margin-right: 4px; }
   .hud-bottom { position: absolute; left: 16px; right: 16px; bottom: 14px; display: flex; gap: 10px; align-items: flex-end; justify-content: space-between; }
   .hud-card { padding: 10px 14px; border-radius: 16px; background: rgba(20,30,45,.42); min-width: 190px; display: flex; flex-direction: column; gap: 4px; }
   .hud-card.wide { flex: 0 1 460px; min-width: 0; }
@@ -240,7 +244,7 @@
     <div class="brand">
       <div class="logo"><svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 32h52M32 32l-5-17h10l-5 17M32 32v19M23 51h18"/></svg></div>
       <h1>FLY A PLANE</h1>
-      <p>Open-World Flugsimulator · Test-Version 0.4</p>
+      <p>Open-World Flugsimulator · Test-Version 0.5</p>
     </div>
     <nav class="main-buttons">
       <button class="big primary" data-go="free">Freeflight<span>Festland (Deutschland, 22 Flughäfen) oder Insel</span></button>
@@ -316,6 +320,9 @@
             <label for="set-invert">Maus Y invertieren</label><input type="checkbox" id="set-invert">
             <label for="set-volume">Lautstärke</label><div><input type="range" id="set-volume" min="0" max="1" step="0.05"><span class="val" id="set-volume-val"></span></div>
             <label for="set-voice">Fluglehrer-Stimme</label><input type="checkbox" id="set-voice">
+            <label for="set-traffic">Flugverkehr</label>
+            <select id="set-traffic"><option value="off">Aus</option><option value="few">Wenig</option><option value="normal">Normal</option><option value="many">Viel</option></select>
+            <label for="set-radio">Funk vorlesen</label><input type="checkbox" id="set-radio">
           </div>
         </div>
         <div>

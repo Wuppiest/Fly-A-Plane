@@ -185,6 +185,27 @@ export class MapView {
       ctx.beginPath(); ctx.moveTo(X(fm.pos.x), Y(fm.pos.z)); ctx.lineTo(X(t.x), Y(t.z)); ctx.stroke();
       ctx.beginPath(); ctx.arc(X(t.x), Y(t.z), 15 * u, 0, Math.PI * 2); ctx.stroke();
     }
+    // AI traffic: small planes (white on the ground, cyan in the air), call signs when zoomed in
+    if (this.traffic) {
+      for (const m of this.traffic.markers()) {
+        const x = X(m.x), y = Y(m.z);
+        if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+        ctx.save();
+        ctx.translate(x, y); ctx.rotate(m.hdg);
+        ctx.fillStyle = m.ground ? '#e8edf2' : '#5fd0ff';
+        ctx.strokeStyle = '#0b1622'; ctx.lineWidth = 1.5 * u;
+        const k = 0.6 * u;
+        ctx.beginPath();
+        ctx.moveTo(0, -12 * k); ctx.lineTo(2.5 * k, -3 * k); ctx.lineTo(11 * k, 3 * k); ctx.lineTo(2.5 * k, 2 * k); ctx.lineTo(2 * k, 8 * k);
+        ctx.lineTo(5 * k, 11 * k); ctx.lineTo(-5 * k, 11 * k); ctx.lineTo(-2 * k, 8 * k); ctx.lineTo(-2.5 * k, 2 * k); ctx.lineTo(-11 * k, 3 * k); ctx.lineTo(-2.5 * k, -3 * k);
+        ctx.closePath(); ctx.stroke(); ctx.fill();
+        ctx.restore();
+        if (sc > 0.012 && !m.ground) {
+          ctx.fillStyle = '#bfeaff'; ctx.font = `${11 * u}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          ctx.fillText(`${m.cs} · ${Math.round(m.alt * 3.281 / 100) * 100} ft`, x + 10 * u, y - 8 * u);
+        }
+      }
+    }
     // aircraft symbol
     {
       const x = X(fm.pos.x), y = Y(fm.pos.z);

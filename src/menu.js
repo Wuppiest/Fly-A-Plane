@@ -167,6 +167,8 @@ export class Menu {
     bind('#set-assist', 'assist');
     bind('#set-volume', 'volume', Number);
     bind('#set-voice', 'voice');
+    bind('#set-traffic', 'traffic');
+    bind('#set-radio', 'radioVoice');
   }
 
   show(name) {

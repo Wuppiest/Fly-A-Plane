@@ -12,6 +12,8 @@ export const DEFAULTS = {
   controlSens: 1,
   world: 'de', // map: 'de' Festland | 'island' Insel
   hud: false, // Bildschirm-Anzeigen (an/aus über die Tab-Leiste)
+  traffic: 'normal', // off | few | normal | many
+  radioVoice: false, // Funksprüche vorlesen
   assist: true, // Flughilfe: Kurvenhilfe, Flächen-Nivellierung, automatische Koordination
 };
 

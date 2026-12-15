@@ -529,10 +529,12 @@ export class Airport {
 const LIVERIES = [['#1d3f7a', '#f2b632'], ['#c8102e', '#ffffff'], ['#0a6e4f', '#e9e9e9'], ['#14316b', '#d6001c'], ['#ef7d00', '#22313f'], ['#5b2a86', '#f0c419']];
 
 /** low-poly parked airliner added to a merger (nose toward -z before yaw) */
-function addParkedJet(mg, rand, x, y, z, yaw, k) {
-  const [tail, accent] = LIVERIES[Math.floor(rand() * LIVERIES.length)];
+export function addParkedJet(mg, rand, x, y, z, yaw, k, { livery = null, part = 'all' } = {}) {
+  const [tail, accent] = livery || LIVERIES[Math.floor(rand() * LIVERIES.length)];
+  const body = part !== 'gear', gear = part !== 'body';
   const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(k, k, k));
-  const put = (geo, color, px, py, pz, rx = 0, ry = 0, rz = 0) => {
+  const put = (geo, color, px, py, pz, rx = 0, ry = 0, rz = 0, isGear = false) => {
+    if (isGear ? !gear : !body) return;
     geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
     mg.add(geo, color, m);
   };
@@ -552,12 +554,12 @@ function addParkedJet(mg, rand, x, y, z, yaw, k) {
     put(new THREE.CylinderGeometry(1.05, 0.9, 4.2, 10), '#c9cdd2', sgn * 5.6, cy - 2.3, -3.2, Math.PI / 2);
     put(new THREE.CylinderGeometry(0.75, 0.75, 0.2, 10), '#2a2f35', sgn * 5.6, cy - 2.3, -5.35, Math.PI / 2);
     put(new THREE.BoxGeometry(6.2, 0.22, 2.4), '#d9dde1', sgn * 3.5, cy + 0.9, 17.8, 0, -sgn * 0.5, 0);
-    put(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 8), '#222', sgn * 2.5, 0.28, 1.2, 0, 0, Math.PI / 2);
+    put(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 8), '#222', sgn * 2.5, 0.28, 1.2, 0, 0, Math.PI / 2, true);
   }
   put(new THREE.BoxGeometry(0.35, 6.2, 4.4), tail, 0, cy + 4.2, 17.2, -0.5, 0, 0); // fin
-  put(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 8), '#222', 0, 0.22, -11.5, 0, 0, Math.PI / 2);
-  put(new THREE.BoxGeometry(0.2, 1.2, 0.2), '#888', 0, 0.8, -11.5);
-  for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2);
+  put(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 8), '#222', 0, 0.22, -11.5, 0, 0, Math.PI / 2, true);
+  put(new THREE.BoxGeometry(0.2, 1.2, 0.2), '#888', 0, 0.8, -11.5, 0, 0, 0, true);
+  for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2, 0, 0, 0, true);
 }
 
 export function createAirports(terrain, defs = AIRPORT_DEFS) {

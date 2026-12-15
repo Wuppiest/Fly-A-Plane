@@ -15,6 +15,7 @@ import { WORLDS } from './world/worlds.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
 import { DamageFx } from './fx/damageFx.js';
+import { Traffic, RADIO_SPELL } from './world/traffic.js';
 import { DamageVisuals } from './aircraft/damageVisuals.js';
 import { smoothstep } from './util/noise.js';
 import { ChaseHud } from './hud.js';
@@ -78,6 +79,7 @@ export class Game {
     this.crashCam = null;
     this.hud = new ChaseHud(); // optional on-screen display (UI button in the Tab bar)
     this.mapView = new MapView(this.world); // map window of the toolbar
+    if (this.traffic) this.mapView.traffic = this.traffic;
     this.toolbar = new Toolbar(this); // Tab: map, weather, time, autopilot, aircraft
     this.toolbar.el.appendChild(this.mapView.el);
     this.mapView.onPick = (ap) => {
@@ -117,6 +119,11 @@ export class Game {
       return m;
     };
     this.world.buildDetails(parked, TREE_DENSITY[settings.trees] ?? 1);
+    if (!this.traffic) {
+      this.traffic = new Traffic(this.scene, this.world, parked);
+      this.traffic.onRadio = (who, text) => this.radio(who, text);
+      if (this.mapView) this.mapView.traffic = this.traffic;
+    } else { this.traffic.setWorld(this.world); this.traffic.gaFactory = parked; }
     progress(0.7, 'Karten & Instrumente …');
     await tick();
     this.mapImage = this.world.createMapImage(2048);
@@ -261,6 +268,23 @@ export class Game {
     this.player.fm.maneuver = !!this.maneuverMode;
   }
 
+  /** AI traffic around the player (off in tutorials and when switched off) */
+  updateTraffic(dt, fm, menu = false) {
+    const T = this.traffic;
+    if (!T) return;
+    T.density = { off: 0, few: 0.5, normal: 1, many: 1.8 }[settings.traffic] ?? 1;
+    T.mute = menu;
+    T.update(dt, fm, T.density > 0 && !this.tutorial);
+  }
+
+  /** a radio message: tablet, on-screen display, optionally read out */
+  radio(who, text) {
+    if (this.traffic.mute || this.state !== 'flying') return;
+    const efb = this.player.panel.efb;
+    if (efb.showRadio) efb.showRadio(who, text);
+    if (settings.radioVoice && !this.tutorial) this.voice.say(RADIO_SPELL(text));
+  }
+
   /** snapshot / restore of time + weather (restart after a crash keeps them) */
   snapshotEnv() {
     const e = this.world.env, w = this.world.wind;
@@ -301,6 +325,7 @@ export class Game {
     for (const t of this.felled) { this.world.scenery.standTree(t); t.down = false; }
     this.felled.length = 0;
     this.wreckTimer = 0;
+    this.traffic.clear();
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
     this.endCrashCam();
     this.toolbar.toggle(false);
@@ -665,6 +690,7 @@ export class Game {
         this.world.update(dt, this.camera.getWorldPosition(this._focus || (this._focus = new THREE.Vector3())), p.fm.vel, p.view === 'cockpit' ? (big ? 9 : 4.5) : 2.5);
         this.toolbar.update(dt);
         this.audio.update(p.fm);
+        this.updateTraffic(dt, p.fm);
       }
       // the explosion keeps burning behind the crash screen
       if (this.crashCam) this.updateCrash(dt);
@@ -687,6 +713,13 @@ export class Game {
       this.menuCam.lookAt(cx + Math.cos(ta) * r * 0.35, cy + 60, cz + Math.sin(ta) * r * 0.35);
       this.world.update(dt, this.menuCam.position);
       this.world.sky.update(this.menuCam, this.menuCam.position);
+      // the menu background has traffic too (no radio)
+      if (this.traffic) {
+        const f = this.menuFocus();
+        this._menuPilot = this._menuPilot || { pos: new THREE.Vector3(), state: { onGround: false } };
+        this._menuPilot.pos.set(f.x, f.y + 3000, f.z);
+        this.updateTraffic(dt, this._menuPilot, true);
+      }
     }
     this.renderer.render(this.scene, cam);
   }

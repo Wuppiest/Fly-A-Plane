@@ -1,4 +1,4 @@
-# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.4)
+# Fly A Plane – Open-World-Flugsimulator (Test-Version 0.5)
 
 Low-Poly-Flugsimulator im Browser (Three.js). Es gibt im Flug keine Bildschirm-Einblendungen –
 alle Informationen liest du an den Instrumenten im Cockpit, am GPS und am Tablet an der
@@ -155,4 +155,33 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
   Jede Eingabe mit W/S/A/D trennt den Autopiloten, Leertaste/Shift den Autoschub.
   Fahrwerk und Klappen setzt man selbst – der Autopilot erinnert daran.
 - **UI:** Bildschirm-Anzeigen an/aus (grün = an), wird gespeichert.
-- **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken.
+- **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken,
+  Schadensliste und **Reparieren** (nur am Boden im Stand).
+
+## Kollisionen und Schäden
+
+- Bäume, Häuser, Kirchen, Hochhäuser, Windräder, Hangars, Terminals, Türme, Wahrzeichen und geparkte
+  oder rollende Flugzeuge sind Hindernisse.
+- Schaden entsteht dort, wo das Flugzeug etwas trifft:
+  - **Flügel:** verbeult (mehr Widerstand, weniger Auftrieb) oder die Spitze bzw. der ganze Flügel reißt ab
+    (das Flugzeug rollt zur kaputten Seite, Querruder fällt aus, Treibstoff kann brennen).
+  - **Leitwerk:** Höhen- bzw. Seitenruder verlieren Wirkung oder reißen ab.
+  - **Propeller / Triebwerke:** Propeller verbogen = Motor aus; Triebwerke fallen aus und können brennen.
+  - **Fahrwerk:** bricht bei zu harter Landung, das Flugzeug sackt auf die Seite bzw. den Bauch.
+- Abgerissene Teile fallen sichtbar herunter, beschädigte Triebwerke und Flügel ziehen Rauch und Feuer hinter sich her.
+  Bäume knicken um und verlieren Blätter.
+- Nur ein wirklich heftiger Aufprall (Sturzflug, frontal in ein Gebäude, zu schnell ins Wasser) lässt das Flugzeug
+  explodieren. Bleibt ein beschädigtes Flugzeug liegen (Bauchlandung, Notwasserung …), erscheint eine Karte mit
+  der Schadensliste („Bruchlandung“ / „Notwasserung“).
+
+## Flugverkehr und Funk
+
+- KI-Flugzeuge an den Flughäfen in der Nähe (bis zu drei): Verkehrsflugzeuge in Airline-Farben und Kleinflugzeuge
+  landen, rollen zum Vorfeld und parken; andere rollen zum Rollhalt, warten auf die Freigabe und starten.
+  Dazu Überflüge in Reiseflughöhe.
+- Der Turm gibt die Piste immer nur einem Flugzeug frei. Steht der Spieler auf der Piste, warten Abflüge und
+  Anflüge starten durch.
+- Funksprüche erscheinen auf dem Tablet (blaues Band „FUNK“) und bei eingeschalteter UI oben rechts; in den
+  Einstellungen können sie vorgelesen werden.
+- Die Karte (Tab) zeigt den Verkehr (weiß am Boden, hellblau in der Luft, beim Hineinzoomen mit Rufzeichen und Höhe).
+- Einstellungen → Flugverkehr: Aus / Wenig / Normal / Viel. Im Tutorial ist kein Verkehr unterwegs.
