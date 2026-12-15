@@ -155,6 +155,11 @@ export class FlightModel {
       this.spool = Math.min(1, throttle / E.milAt);
       this.ab = 0;
       this.rpm = E.idleN + (100 - E.idleN) * this.spool;
+    } else if (E.type === 'heli') {
+      // on the ground the rotor starts from standstill (engine start); in the air it turns
+      this.rotor = onGround ? 0 : 1;
+      this.rpm = this.rotor * E.maxRpm;
+      this.heliColl = throttle;
     } else if (E.type === 'winch') {
       this.rpm = 0;
       this.winch = onGround ? 'ready' : 'off';
@@ -247,6 +252,11 @@ export class FlightModel {
         thrust = -0.004 * qd * A.S;
       }
       qTail = qd;
+    } else if (E.type === 'heli') {
+      // helicopter: the rotor thrust is worked out in heliStep()
+      thrust = 0;
+      qTail = qd;
+      if (this.engineRunning) gph = (E.gphIdle ?? 4) + (E.gphRange ?? 12) * (this.heliColl ?? c.throttle) * sigma;
     } else if (E.type === 'winch') {
       // winch launch: throttle up on the ground hooks on and the cable pulls,
       // holding about the launch speed; it lets go at the top, or when the
@@ -567,6 +577,11 @@ export class FlightModel {
       }
     }
 
+    if (sp.heli) {
+      const hm = this.heliStep(dt, V, sigma, rho, DE);
+      Mpitch = hm[0]; Lroll = hm[1]; Nyaw = hm[2];
+      this.surf.elev = c.elevator; this.surf.ail = c.aileron;
+    }
     // body torque in our axes: x pitch-up, y yaw-left, z roll-left
     _Tw.set(Mpitch, -Nyaw, -Lroll);
 
@@ -624,7 +639,7 @@ export class FlightModel {
       const vf = _pv.dot(_wf), vs = _pv.dot(_ws);
       // floats on water: little drag once on the step, strong sideways grip of the keels
       const ph = g.type === 'water' && sp.gear.floats ? FLOAT_WATER : g.phys;
-      const brake = wh.brake ? Math.max(c.brake, c.parkingBrake ? 1 : 0) : 0;
+      const brake = wh.skid ? 1 : wh.brake ? Math.max(c.brake, c.parkingBrake ? 1 : 0) : 0;
       const muLong = ph.roll + brake * ph.brake;
       const ramp = brake > 0 ? 0.08 : 0.4;
       const Ff = -clamp(vf / ramp, -1, 1) * muLong * Fn;
@@ -788,6 +803,84 @@ export class FlightModel {
   }
 
   /** arcade mode: the aircraft cannot be damaged or crash */
+  /**
+   * Helicopter: rotor thrust along the mast, drag of body and rotor disc,
+   * and moments from cyclic and pedals. With the flight assist the cyclic
+   * commands an attitude (released: level), the collective a climb rate
+   * (50 % = hold the height) and the tail follows a banked turn by itself.
+   * Without it the cyclic commands rates, the collective the rotor thrust
+   * directly and the torque of the rotor yaws the helicopter.
+   * Sets _Fb (body force) and returns [Mpitch, Lroll, Nyaw].
+   */
+  heliStep(dt, V, sigma, rho, DE) {
+    const sp = this.spec, H = sp.heli, c = this.controls, st = this.state, q = this.quat;
+    const run = this.engineRunning && !this.crashed;
+    this.rotor = clamp((this.rotor ?? 1) + (run ? dt / 6 : -dt / 15), 0, 1);
+    this.rpm = this.rotor * sp.engine.maxRpm;
+    _right.set(1, 0, 0).applyQuaternion(q);
+    _up.set(0, 1, 0).applyQuaternion(q);
+    _fwd.set(0, 0, -1).applyQuaternion(q);
+    const bank = Math.atan2(-_right.y, _up.y);
+    const pitch = Math.asin(clamp(_fwd.y, -1, 1));
+    const p = -this.omega.z, qr = this.omega.x, r = -this.omega.y;
+    const m = sp.mass + (this.fuel.left + this.fuel.right) * 2.72 - sp.fuel.capacity * 1.36;
+    const assist = this.assist;
+    const onGnd = st.onGround;
+    // ---- rotor thrust ----
+    const agl = st.aglM ?? 100;
+    const ige = 1 + 0.12 * clamp(1 - agl / (H.R * 2), 0, 1); // ground effect
+    const etl = 1 + 0.12 * clamp((V - 8) / 12, 0, 1); // translational lift
+    const k = this.rotor * this.rotor * DE.thrust;
+    const Tmax = H.thrustMax * m * G * Math.pow(sigma, 0.9) * ige * etl * k;
+    let coll;
+    if (assist) {
+      let cin = (c.throttle - 0.5) * 2;
+      if (Math.abs(cin) < 0.06) cin = 0;
+      let vsT = cin * H.vsMax;
+      // cushion: the sink rate shrinks close to the ground for a soft touchdown
+      if (vsT < 0 && !onGnd) vsT = Math.max(vsT, -(0.35 + Math.max(0, agl - 0.6) * 0.45));
+      const tilt = Math.max(0.5, _up.y);
+      const Treq = (m * (G + 1.6 * (vsT - this.vel.y))) / tilt;
+      coll = clamp(Treq / Math.max(1, Tmax), 0, 1);
+    } else coll = c.throttle;
+    this.heliColl += (coll - (this.heliColl ?? coll)) * Math.min(1, dt * 6);
+    const T = this.heliColl * Tmax;
+    // ---- body forces: thrust + drag (side, vertical incl. rotor disc, forward) ----
+    const kd = 0.5 * rho * V;
+    _Fb.set(-kd * H.CdA[0] * _vb.x, T - kd * H.CdA[1] * _vb.y, -kd * H.CdA[2] * _vb.z);
+    // ---- moments ----
+    const I = sp.inertia;
+    const ctl = this.rotor * (onGnd ? 0.35 : 1);
+    const beta = V > 3 ? Math.asin(clamp(_vb.x / V, -1, 1)) : 0;
+    const vane = beta * 1.4 * clamp((V - 5) / 20, 0, 1); // the tail weathervanes into the airflow
+    let qT, pT, rT;
+    if (assist) {
+      // hands off the cyclic: the assist flies towards a hover (nose up to
+      // brake, rolls against sideways drift)
+      const hx = _fwd.x, hz = _fwd.z, hl = Math.hypot(hx, hz) || 1;
+      const vF = (this.vel.x * hx + this.vel.z * hz) / hl, vS = (this.vel.x * -hz + this.vel.z * hx) / hl;
+      const pitchT = Math.abs(c.elevator) > 0.04 ? c.elevator * H.pitchMax : clamp(vF * 0.03, -0.18, 0.22);
+      const rollT = Math.abs(c.aileron) > 0.04 ? c.aileron * H.rollMax : V < 18 ? clamp(-vS * 0.06, -0.2, 0.2) : 0;
+      qT = (pitchT - pitch) * 2.2;
+      pT = (rollT - bank) * 2.6;
+      // coordinated turn in forward flight
+      const turn = V > 12 ? (G * Math.tan(clamp(bank, -0.8, 0.8)) / V) * clamp((V - 12) / 10, 0, 1) : 0;
+      rT = c.rudder * H.yawRate + turn + vane;
+    } else {
+      qT = c.elevator * 0.75;
+      pT = c.aileron * 1.1;
+      rT = c.rudder * H.yawRate + vane - (this.heliColl - 0.45) * 0.5; // rotor torque
+    }
+    if (onGnd) { qT = Math.min(qT, 0.3); pT = clamp(pT, -0.3, 0.3); }
+    const acc = 3.2 * ctl + 0.3;
+    this.heliCyc = [c.elevator, c.aileron];
+    return [
+      I[0] * clamp((qT - qr) * 5, -acc, acc),
+      I[2] * clamp((pT - p) * 5, -acc * 1.4, acc * 1.4),
+      I[1] * clamp((rT - r) * 4, -acc, acc),
+    ];
+  }
+
   get arcade() { return this._arcade; }
   set arcade(v) { this._arcade = !!v; this.damage.arcade = !!v; }
 

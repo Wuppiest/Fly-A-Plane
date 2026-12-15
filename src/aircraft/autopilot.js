@@ -77,6 +77,7 @@ export class Autopilot {
   /** engage / disengage; sync the targets to the current flight state */
   setOn(on, reason) {
     const fm = this.fm, st = fm.state;
+    if (on && (fm.spec.heli || fm.spec.engine.type === 'winch')) { this.msg(fm.spec.heli ? 'Kein Autopilot im Hubschrauber – die Flughilfe hält die Lage' : 'Kein Autopilot im Segelflugzeug', '#ffb3a8'); return false; }
     if (on && (st.onGround || fm.crashed)) { this.msg('Autopilot nur in der Luft', '#ffb3a8'); return false; }
     if (on === this.on) return true;
     this.on = on;
@@ -97,6 +98,7 @@ export class Autopilot {
 
   setAthr(on, reason) {
     const fm = this.fm;
+    if (on && (fm.spec.heli || fm.spec.engine.type === 'winch')) return;
     if (on === this.athr) return;
     this.athr = on;
     if (on) {

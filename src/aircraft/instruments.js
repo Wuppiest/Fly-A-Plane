@@ -642,6 +642,7 @@ export class InstrumentPanel {
     else if (spec.panel === 'jet') layoutJet(this, spec, world, mapImage);
     else if (spec.panel === 'airbus') layoutAirbus(this, spec, world, mapImage);
     else if (spec.panel === 'glider') this.layoutGlider(spec, world, mapImage);
+    else if (spec.panel === 'heli') this.layoutHeli(spec, world, mapImage);
     else this.layoutC172(spec, world, mapImage);
   }
 
@@ -793,6 +794,30 @@ export class InstrumentPanel {
     this.list.push(gps);
     this.gps = gps;
     this.placeEfb([0.22, 0.06, -1.42], [-0.55, -0.6], 0.75);
+  }
+
+  layoutHeli(spec, world, mapImage) {
+    // instrument face on the centre tower, tilted back towards the pilots
+    const g = new THREE.Group();
+    g.position.set(0, 0.5, -1.505);
+    g.rotation.x = -0.35;
+    this.cp.add(g);
+    const cp = this.cp;
+    this.cp = g;
+    const pz = 0.0;
+    this.placeRound(buildAsi(spec.vspeeds, spec.asi), -0.2, 0.07, 0.048, pz);
+    this.placeRound(buildAttitude(), -0.07, 0.07, 0.048, pz);
+    this.placeRound(buildAlt(), 0.07, 0.07, 0.048, pz);
+    this.placeRound(buildTach(spec.engine.tach), 0.2, 0.07, 0.048, pz);
+    this.placeRound(buildVsi(), -0.2, -0.06, 0.042, pz);
+    this.placeRound(buildHeading(), -0.07, -0.06, 0.042, pz);
+    this.placeRect(buildEngineCluster(true), 0.07, -0.06, 0.08, 0.07, pz);
+    this.placeRect(buildAnnunciator(spec), 0.2, -0.06, 0.1, 0.022, pz);
+    this.cp = cp;
+    this.placeCompass(0.0, 0.76, -1.66);
+    // GPS on the console, EFB at the pilot's knee board
+    this.gps = this.placeRect(buildGps(world, mapImage), 0, 0.2, 0.16, 0.11, -1.1);
+    this.placeEfb([0.6, 0.55, -1.15], [-0.3, -0.7], 0.8);
   }
 
   update(fm, dt) {

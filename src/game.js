@@ -3,6 +3,7 @@ import { World } from './world/world.js';
 import { PlayerAircraft } from './aircraft/player.js';
 import { BARON } from './aircraft/baron.js';
 import { GLIDER } from './aircraft/glider.js';
+import { HELI } from './aircraft/heli.js';
 import { CESSNA_172, CESSNA_FLOATS, buildParkedCessna } from './aircraft/cessna172.js';
 import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
 import { RAPTOR } from './aircraft/raptor.js';
@@ -36,6 +37,7 @@ export const AIRCRAFT = [
   { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', spec: BARON, available: true, info: 'Zweimot · Einziehfahrwerk · 200 kt' },
   { id: 'glider', name: 'Segelflugzeug', spec: GLIDER, available: true, info: 'Windenstart · Thermik · ohne Motor' },
+  { id: 'heli', name: 'Hubschrauber', spec: HELI, available: true, info: 'Schweben · senkrecht starten und landen' },
   { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },
   { id: 'e190', name: 'Embraer E190', spec: E190, available: true, info: 'Regionaljet · 2 Triebwerke · 100 Sitze' },
   { id: 'a320', name: 'Airbus A320neo', spec: A320, available: true, info: 'Verkehrsflugzeug · 2 Triebwerke · Fly-by-Wire' },

@@ -79,6 +79,14 @@ npm run build   # erzeugt dist/game.js
   mit 1,5–4 m/s; eng kreisen hält dich oben. Variometer mit Piepton (je schneller, desto stärker das
   Steigen), Wollfaden auf der Haube zeigt Schiebeflug. **R** fährt die Bremsklappen aus (für den
   Landeanflug). Gleitzahl ca. 1:34 bei 55 kt.
+- **Hubschrauber** (leichter Viersitzer, inspiriert): Glaskuppel, Zweiblatt-Rotor, Heckrotor, Kufen.
+  Steuerung: **Leertaste/Shift = Kollektiv**, W/S/A/D = Steuerknüppel (zyklisch), Q/E = Pedale.
+  Am Boden läuft der Rotor erst einige Sekunden hoch. **Mit Flughilfe** (Standard): Kollektiv 50 %
+  hält die Höhe, darüber steigt, darunter sinkt er (dicht am Boden automatisch sanft); Knüppel
+  loslassen = er bremst von selbst in den Schwebeflug ab; Kurven werden automatisch koordiniert.
+  **Ohne Flughilfe:** Kollektiv wirkt direkt (Schweben bei ca. 70 %), der Knüppel steuert Drehraten
+  und das Rotor-Drehmoment dreht den Hubschrauber, wenn man nicht mit den Pedalen gegenhält.
+  Rotorblätter, die den Boden oder Bäume berühren, beenden den Flug. Kein Autopilot.
 - **Zwei Karten** (Auswahl unter Freeflight → Karte): **Festland** (Deutschland und Nachbarländer) und
   **Insel** (die 32 × 32 km große Ferieninsel mit 5 Flugplätzen). Das Tutorial spielt auf dem Festland.
 - **Festland** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen

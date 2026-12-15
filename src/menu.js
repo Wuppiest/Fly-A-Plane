@@ -234,6 +234,7 @@ export function planeIcon(id) {
     cub: '<path d="M10 28h44M32 28v22M24 50h16M32 14v14" />',
     baron: '<path d="M6 30h52M18 26v8M46 26v8M32 18v32M24 50h16" />',
     glider: '<path d="M2 31h60M32 22v28M26 50h12M29 26h6" />',
+    heli: '<path d="M10 16h44M32 16v8M22 24h18a8 8 0 0 1 0 16H24a6 6 0 0 1-6-6v-4a6 6 0 0 1 4-6zM40 32h18M58 28v8M20 46h24M24 40v6M38 40v6" />',
     jet: '<path d="M32 8v44M12 36l20-10 20 10M24 52h16" />',
     a320: '<path d="M32 6c3 0 4 3 4 7v13l18 10v5l-18-5v12l7 5v4l-11-3-11 3v-4l7-5V36l-18 5v-5l18-10V13c0-4 1-7 4-7z" />',
     b747: '<path d="M32 4c3 0 4 4 4 8v12l20 12v5l-20-6v13l7 5v4l-11-3-11 3v-4l7-5V35l-20 6v-5l20-12V12c0-4 1-8 4-8zM16 32v6M48 32v6" />',

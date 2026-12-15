@@ -24,6 +24,8 @@ export class PlayerAircraft {
     this.spec = spec;
     this.world = world;
     const { root, parts } = spec.build({ interior: true });
+    // see-through parts (prop / rotor discs, glass) never cast a shadow
+    root.traverse((o) => { if (o.isMesh && o.material && o.material.transparent && o.material.depthWrite === false) o.castShadow = false; });
     this.model = root;
     this.parts = parts;
     scene.add(root);
@@ -147,6 +149,7 @@ export class PlayerAircraft {
     p.elevator.rotation.x = -clamp(c.elevator + c.trim * 0.4, -1, 1) * 0.4;
     p.rudder.rotation.y = c.rudder * 0.4;
     if (p.tailWheel) p.tailWheel.rotation.y = c.rudder * 0.4;
+    fm._view = this.view;
     if (p.animate) p.animate(fm, c, dt);
     // wheels roll with the ground speed and the struts compress
     if (p.wheels) {
