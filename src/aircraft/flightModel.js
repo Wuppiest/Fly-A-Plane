@@ -76,6 +76,7 @@ export class FlightModel {
     // height of the CG above the ground when level on the wheels (for AGL)
     this.restHeight = spec.gear.restHeight ?? (-Math.min(...spec.gear.wheels.map((w) => w.pos[1])) - 0.07);
     this.damage = new Damage(spec); // per-part damage from ground and obstacle contacts
+    this._arcade = false;
     this.crashed = false;
     this.wrecked = false; // came to rest damaged (no explosion)
     this.ditched = false;
@@ -569,7 +570,8 @@ export class FlightModel {
       const pen = g.h - wy;
       wh.wasContact = wh.contact;
       if (pen <= 0) { wh.contact = false; wh.compression = 0; continue; }
-      if (g.type === 'water') { wh.contact = false; wh.compression = 0; continue; } // the hull takes over (ditching)
+      // the hull takes over on water (ditching); in arcade mode the wheels simply roll on it
+      if (g.type === 'water' && !this.arcade) { wh.contact = false; wh.compression = 0; continue; }
       wh.contact = true;
       anyContact = true;
       surfaceType = g.type;
@@ -580,7 +582,7 @@ export class FlightModel {
       // too hard: this leg collapses (the airframe then rests on belly / wing / nacelle)
       // design limit exceeded: a warning; half as much again: the leg breaks
       if (!wh.wasContact && -vn > sp.gear.maxImpact && -vn <= sp.gear.maxImpact * 1.5 && wh.main) DM.msg('Sehr harte Landung – Fahrwerk überlastet', '#ffe38a');
-      if ((!wh.wasContact && -vn > sp.gear.maxImpact * 1.5) || pen > sp.gear.maxCompression * 1.25) {
+      if (!this.arcade && ((!wh.wasContact && -vn > sp.gear.maxImpact * 1.5) || pen > sp.gear.maxCompression * 1.25)) {
         DM.breakGear(wi, `Fahrwerk gebrochen (${Math.round(-vn * 196.85)} ft/min)`);
         if (-vn > sp.gear.maxImpact * 2.2) DM.hitBody(-vn * 1.6, { label: `Aufschlag mit ${Math.round(-vn * 196.85)} ft/min` }, null);
         if (DM.destroyed) { this.crash(DM.reason); return; }
@@ -634,11 +636,11 @@ export class FlightModel {
           const water = g.type === 'water';
           if (!sm.contact) {
             // ditching works only slow and flat (about the approach speed, gentle sink)
-            if (water && (this.vel.length() > Math.max(30, (sp.vspeeds?.vs0 || 50) * 0.5144 * 1.5) || -vn > 6.5)) { this.crash('Ins Wasser gestürzt'); return; }
+            if (water && !this.arcade && (this.vel.length() > Math.max(30, (sp.vspeeds?.vs0 || 50) * 0.5144 * 1.5) || -vn > 6.5)) { this.crash('Ins Wasser gestürzt'); return; }
             const vImp = Math.max(0, -vn) + (sm.comp === 'belly' || sm.comp === 'tail' || sm.comp === 'body' ? 0 : 0.08 * vt);
             _wp.set(px, py, pz);
             if (DM.impact(sm, vImp, water ? 0.6 : 1, water ? 'Wasser' : null, _wp)) { this.crash(DM.reason); return; }
-            if (water && !this.ditched) { this.ditched = true; DM.msg('Notwasserung!', '#9fd3ff'); }
+            if (water && !this.ditched && !this.arcade) { this.ditched = true; DM.msg('Notwasserung!', '#9fd3ff'); }
             if (!water) this.events.push({ type: 'scrape' });
           } else {
             DM.scrape(sm, vt, dt);
@@ -703,7 +705,13 @@ export class FlightModel {
     }
     // deep inside the terrain (e.g. straight into a mountain side)
     const gc = this.world.groundAt(this.pos.x, this.pos.z, _ground);
-    if (this.pos.y < gc.h - 0.6 && this.vel.length() > 8) { this.crash(gc.type === 'water' ? 'Ins Wasser gestürzt' : 'Ins Gelände geflogen'); return; }
+    if (this.pos.y < gc.h - 0.6 && this.vel.length() > 8) {
+      if (!this.arcade) { this.crash(gc.type === 'water' ? 'Ins Wasser gestürzt' : 'Ins Gelände geflogen'); return; }
+      // arcade: pushed back out of the ground, the sink stops
+      this.pos.y = gc.h - 0.6;
+      const vn = this.vel.dot(gc.normal);
+      if (vn < 0) this.vel.addScaledVector(gc.normal, -vn);
+    }
     this.state.hullContact = hullContact;
 
     // ---------- integrate ----------
@@ -745,7 +753,7 @@ export class FlightModel {
       DM.overload(this.state.gLoad);
     }
     // came to rest damaged (belly landing, collapsed gear, ditching, lost wing ...)
-    if (!this.wrecked && (anyContact || hullContact) && this.vel.length() < 0.8 && (DM.severe || this.ditched || bellyContact)) {
+    if (!this.wrecked && !this.arcade && (anyContact || hullContact) && this.vel.length() < 0.8 && (DM.severe || this.ditched || bellyContact)) {
       this._wreckT += dt;
       if (this._wreckT > 2.5) {
         this.wrecked = true;
@@ -755,8 +763,12 @@ export class FlightModel {
     } else if (!this.wrecked) this._wreckT = 0;
   }
 
+  /** arcade mode: the aircraft cannot be damaged or crash */
+  get arcade() { return this._arcade; }
+  set arcade(v) { this._arcade = !!v; this.damage.arcade = !!v; }
+
   crash(reason) {
-    if (this.crashed) return;
+    if (this.crashed || this.arcade) return;
     this.crashed = true;
     this.crashReason = reason;
     this.events.push({ type: 'crash', reason, speed: this.vel.length() });

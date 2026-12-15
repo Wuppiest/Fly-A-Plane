@@ -37,7 +37,7 @@ export class Menu {
   constructor() {
     this.game = null;
     const w = WORLDS[settings.world] || WORLDS.de;
-    this.free = { world: w.id, aircraft: 'c172', airport: w.menuAirport, start: 'runway', time: 'noon', clouds: 'few', wind: 'calm' };
+    this.free = { world: w.id, aircraft: 'c172', airport: w.menuAirport, start: 'runway', time: 'noon', clouds: 'few', wind: 'calm', mode: settings.mode || 'realistic' };
     this.returnTo = 'main';
     this.build();
   }
@@ -82,6 +82,7 @@ export class Menu {
           $$('button', seg).forEach((x) => x.classList.remove('selected'));
           b.classList.add('selected');
           this.free[key] = b.dataset.v;
+          if (key === 'mode') { settings.mode = b.dataset.v; saveSettings(); }
         });
       });
     });
@@ -134,6 +135,17 @@ export class Menu {
   setLoadingProgress(p, text) {
     $('#load-bar').style.width = `${Math.round(p * 100)}%`;
     $('#load-text').textContent = text;
+  }
+
+  /** the flight setup changed in flight (Tab menu): keep the Freeflight screen in step */
+  syncFree(p) {
+    const worldChanged = p.world && p.world !== this.free.world;
+    Object.assign(this.free, p);
+    if (worldChanged) this.buildAirports();
+    $$('[data-aircraft]').forEach((b) => b.classList.toggle('selected', b.dataset.aircraft === this.free.aircraft));
+    $$('[data-world]').forEach((b) => b.classList.toggle('selected', b.dataset.world === this.free.world));
+    $$('[data-airport]').forEach((b) => b.classList.toggle('selected', b.dataset.airport === this.free.airport));
+    $$('.seg').forEach((seg) => $$('button', seg).forEach((b) => b.classList.toggle('selected', b.dataset.v === this.free[seg.dataset.key])));
   }
 
   pick(key, btn) {
@@ -215,7 +227,7 @@ function worldIcon(id) {
   return `<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">${shapes[id] || shapes.de}</svg>`;
 }
 
-function planeIcon(id) {
+export function planeIcon(id) {
   const shapes = {
     c172: '<path d="M8 30h48M30 30l-4-14h8l-4 14M30 30v20M22 50h16" />',
     cub: '<path d="M10 28h44M32 28v22M24 50h16M32 14v14" />',

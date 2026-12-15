@@ -138,6 +138,7 @@ export class Damage {
    * Returns true if the aircraft is destroyed.
    */
   impact(s, v, hard, what, where, soft = false) {
+    if (this.arcade) return false; // arcade: nothing breaks
     if (this.destroyed) return true;
     const e = (v * hard) / (soft ? this.robust : 1);
     if (e < 2.5) return false;
@@ -207,7 +208,7 @@ export class Damage {
   }
 
   hitBody(e, s, what) {
-    if (e < 6) return;
+    if (e < 6 || this.arcade) return;
     this.body = Math.max(0, this.body - (e - 6) / 22);
     // a really violent impact (or a wrecked hull) destroys the aircraft
     if (e > 27 || this.body <= 0) {
@@ -217,7 +218,7 @@ export class Damage {
   }
 
   breakGear(i, text = 'Fahrwerk gebrochen') {
-    if (this.gear[i] === undefined || this.gear[i]) return;
+    if (this.arcade || this.gear[i] === undefined || this.gear[i]) return;
     this.gear[i] = true;
     this.events.push({ type: 'gear', gear: i });
     this.msg(text);
@@ -226,7 +227,7 @@ export class Damage {
 
   /** continuous scraping along the ground (wing tip, nacelle, propeller) */
   scrape(s, vt, dt) {
-    if (vt < 4) return;
+    if (vt < 4 || this.arcade) return;
     if (s.comp === 'wing') {
       const w = this.wing[s.side];
       w.hp = Math.max(0, w.hp - (vt * dt) / 260);
@@ -246,7 +247,7 @@ export class Damage {
 
   /** wings fold in a structural overload */
   overload(g) {
-    if (this.overloaded) return;
+    if (this.overloaded || this.arcade) return;
     this.overloaded = true;
     for (const side of [0, 1]) {
       const w = this.wing[side];

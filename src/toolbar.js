@@ -4,6 +4,9 @@
 // click, and the keys still fly the aircraft.
 import { settings, saveSettings } from './settings.js';
 import { WEATHER_PRESETS, WEATHER_ORDER, formatHour, sunPosition } from './world/environment.js';
+import { WORLDS, WORLD_LIST } from './world/worlds.js';
+import { AIRCRAFT } from './game.js';
+import { planeIcon } from './menu.js';
 
 const ICONS = {
   map: '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z M9 4v14 M15 6v14"/>',
@@ -12,6 +15,7 @@ const ICONS = {
   ap: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v2.5h2.5"/>',
   respawn: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/><path d="M12 8.5v4l2.5 1.5"/>',
   ui: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 9h3M6 12h2M15 9h3M16 12h2M9 16h6"/>',
+  settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2.2"/><circle cx="10" cy="17" r="2.2"/><path d="M4 12h2M10 12h10"/><circle cx="8" cy="12" r="2.2"/>',
   plane: '<path d="M21 15.5v-1.8l-7.5-4.6V4.3a1.5 1.5 0 0 0-3 0v4.8L3 13.7v1.8l7.5-2.2v4.6l-2 1.4V21l3.5-1 3.5 1v-1.7l-2-1.4v-4.6z"/>',
 };
 const WX_ICONS = {
@@ -37,7 +41,7 @@ export class Toolbar {
     this.el = document.createElement('div');
     this.el.id = 'toolbar';
     this.el.className = 'hidden';
-    const tabs = [['map', 'Karte'], ['weather', 'Wetter'], ['time', 'Zeit'], ['ap', 'Autopilot'], ['plane', 'Flugzeug']];
+    const tabs = [['map', 'Karte'], ['weather', 'Wetter'], ['time', 'Zeit'], ['ap', 'Autopilot'], ['plane', 'Flugzeug'], ['settings', 'Einstellungen']];
     this.el.innerHTML = `
       <div class="tb-bar">
         ${tabs.map(([k, l]) => `<button class="tb-btn" data-p="${k}">${svg(ICONS[k])}<span>${l}</span></button>`).join('')}
@@ -52,6 +56,7 @@ export class Toolbar {
       <div class="tb-win" data-w="time">${this.timeHtml()}</div>
       <div class="tb-win" data-w="ap">${this.apHtml()}</div>
       <div class="tb-win" data-w="plane"></div>
+      <div class="tb-win wide" data-w="settings"></div>
       <div class="tb-win" data-w="respawn"></div>`;
     document.body.appendChild(this.el);
     this.k = {};
@@ -59,7 +64,7 @@ export class Toolbar {
     this.el.querySelectorAll('.tb-btn').forEach((b) => b.addEventListener('click', () => this.show(this.panel === b.dataset.p ? null : b.dataset.p)));
     this.el.querySelector('.tb-close').addEventListener('click', () => this.toggle(false));
     this.uiBtn = this.el.querySelector('.tb-ui');
-    this.uiBtn.addEventListener('click', () => { settings.hud = !settings.hud; saveSettings(); this.game.audio.click(); this.syncUi(); });
+    this.uiBtn.addEventListener('click', () => { settings.hud = !settings.hud; saveSettings(); this.game.audio.click(); this.syncUi(); if (this.panel === 'settings') this.refreshSettings(); });
     this.syncUi();
     // never keep focus on a button: Space / arrows belong to the aircraft
     this.el.addEventListener('pointerup', () => setTimeout(() => { const a = document.activeElement; if (a && a !== document.body && a.tagName !== 'SELECT') a.blur(); }, 0));
@@ -95,6 +100,7 @@ export class Toolbar {
     this.game.mapView.toggle(p === 'map' && this.open);
     if (p === 'plane') this.buildPlane();
     if (p === 'respawn') this.buildRespawn();
+    if (p === 'settings') this.buildSettings();
     if (p === 'ap') this.fillAirports();
     this.refresh(true);
   }
@@ -115,6 +121,7 @@ export class Toolbar {
     if (this.panel === 'time') this.refreshTime(full);
     if (this.panel === 'ap') this.refreshAp(full);
     if (this.panel === 'plane') this.refreshPlane();
+    if (this.panel === 'settings') this.refreshSettings();
     void fm;
   }
 
@@ -315,8 +322,14 @@ export class Toolbar {
   buildPlane() {
     const w = this.el.querySelector('[data-w="plane"]'), sp = this.game.player.spec;
     const flaps = sp.flaps.none ? '<div class="tb-note">Keine Klappen</div>' : `<div class="tb-seg" data-pl="flaps">${sp.flaps.labels.map((l, i) => `<button data-flap="${i}">${l}</button>`).join('')}</div>`;
+    const tut = !!this.game.tutorial;
+    const list = AIRCRAFT.filter((a) => a.available);
     w.innerHTML = `<h4>${this.game.aircraftName()}</h4>
+      <h5>Flugzeug wechseln</h5>
+      ${tut ? '<div class="tb-note">Im Tutorial fliegst du die Cessna.</div>' : `<div class="tb-grid ac">${list.map((a) => `<button data-ac="${a.id}" class="${a.spec === sp ? 'on' : ''}">${planeIcon(a.id)}<span>${a.name.replace(/ \(.*\)$/, '')}<small>${a.info.split(' · ')[0]}</small></span></button>`).join('')}</div>
+      <div class="ap-hint" style="margin-top:6px">Wechsel an Ort und Stelle: Position, Kurs und Höhe bleiben. In der Luft mindestens mit der Fluggeschwindigkeit des neuen Flugzeugs.</div>`}
       <h5>Klappen</h5>${flaps}
+      <h5>Systeme</h5>
       <div class="tb-grid pl">
         <button data-act="gear">Fahrwerk</button>
         <button data-act="spoiler">${sp.speedbrake ? 'Luftbremse' : 'Spoiler'}</button>
@@ -333,6 +346,11 @@ export class Toolbar {
       <div class="ap-hint" data-pl="hint"></div>`;
     w.querySelectorAll('[data-flap]').forEach((b) => b.addEventListener('click', () => { this.game.action('flapsSet', +b.dataset.flap); this.refreshPlane(); }));
     w.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { this.game.action(b.dataset.act); this.refreshPlane(); }));
+    w.querySelectorAll('[data-ac]').forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('on')) return;
+      this.game.audio.click();
+      if (this.game.switchAircraft(b.dataset.ac)) this.game.player.panel.efb.showFlash(`Flugzeug: ${this.game.aircraftName()}`, 3, '#8fd8ff');
+    }));
     this.refreshPlane();
   }
 
@@ -365,5 +383,90 @@ export class Toolbar {
     const hint = w.querySelector('[data-pl="hint"]');
     if (hint) hint.textContent = 'Tasten: F Klappen · G Fahrwerk · R Spoiler · P Parkbremse · L Landelicht · K Kamera · M Manöver';
   }
-}
 
+  // ------------------------------------------------------------ settings + scenario
+  buildSettings() {
+    const w = this.el.querySelector('[data-w="settings"]'), g = this.game;
+    const cfg = g.flightCfg || {};
+    if (!this.scn || this.scn.cfg !== cfg) this.scn = { cfg, world: g.world.id, airport: cfg.airport || g.world.def.menuAirport, start: cfg.start || 'runway' };
+    const seg = (key, opts, big) => `<div class="tb-seg${big ? ' tall' : ''}" data-seg="${key}">${opts.map(([v, l, sub]) => `<button data-v="${v}">${l}${sub ? `<small>${sub}</small>` : ''}</button>`).join('')}</div>`;
+    const sw = (key) => `<button class="tb-switch" data-sw="${key}"></button>`;
+    const tut = !!g.tutorial;
+    w.innerHTML = `<h4>Einstellungen</h4>
+      <h5>Spielmodus</h5>
+      ${seg('mode', [['realistic', 'Realistisch', 'Schäden &amp; Abstürze'], ['arcade', 'Arcade', 'unzerstörbar']], true)}
+      <h5>Flug</h5>
+      <div class="tb-set"><label>Flughilfe<small>Kurvenhilfe, Neigung halten, Schutz vor Überziehen</small></label>${sw('assist')}</div>
+      <div class="tb-set"><label>Manövermodus<small>freie Steuerung ohne Begrenzer (M)</small></label>${sw('maneuver')}</div>
+      <div class="tb-set"><label>Bildschirm-Anzeigen<small>Fahrt, Höhe, Warnungen (UI)</small></label>${sw('hud')}</div>
+      <h5>Welt</h5>
+      <div class="tb-set"><label>Flugverkehr</label>${seg('traffic', [['off', 'Aus'], ['few', 'Wenig'], ['normal', 'Normal'], ['many', 'Viel']])}</div>
+      <div class="tb-set"><label>Funk vorlesen</label>${sw('radioVoice')}</div>
+      <h5>Szenario</h5>
+      ${tut ? '<div class="tb-note">Im Tutorial ist das Szenario fest. Über Respawn startet die Lektion neu.</div>' : `
+      ${seg('world', WORLD_LIST.map((x) => [x.id, x.name]))}
+      <div style="margin-top:8px"><select class="tb-select" data-scn="airport"></select></div>
+      <div style="margin-top:8px">${seg('start', [['runway', 'Startbahn'], ['apron', 'Vorfeld'], ['air', 'In der Luft'], ['final', 'Endanflug']])}</div>
+      <button class="primary" data-scn="go" style="width:100%;margin-top:10px;padding:10px">Szenario starten ›</button>
+      <div class="ap-hint">Mit dem aktuellen Flugzeug. Wetter und Uhrzeit bleiben, das Flugzeug ist repariert und vollgetankt.</div>`}`;
+    w.querySelectorAll('[data-seg]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => this.setSetting(sg.dataset.seg, b.dataset.v))));
+    w.querySelectorAll('[data-sw]').forEach((b) => b.addEventListener('click', () => this.setSetting(b.dataset.sw)));
+    const sel = w.querySelector('[data-scn="airport"]');
+    if (sel) {
+      this.fillScenarioAirports();
+      sel.addEventListener('change', () => { this.scn.airport = sel.value; });
+      w.querySelector('[data-scn="go"]').addEventListener('click', () => {
+        const { world, airport, start } = this.scn;
+        g.audio.click();
+        g.ui.hideOverlays();
+        if (g.ui.syncFree) g.ui.syncFree({ world, airport, start });
+        g.startFlight({ ...g.flightCfg, world, airport, start }, true);
+      });
+    }
+    this.refreshSettings();
+  }
+
+  fillScenarioAirports() {
+    const sel = this.el.querySelector('[data-w="settings"] [data-scn="airport"]');
+    if (!sel) return;
+    const def = WORLDS[this.scn.world] || WORLDS.de;
+    if (!def.airports.some((a) => a.id === this.scn.airport)) this.scn.airport = def.menuAirport;
+    const groups = [['hub', 'Drehkreuze'], ['large', 'Große Flughäfen'], ['medium', 'Regionalflughäfen'], ['small', 'Flugplätze']];
+    sel.innerHTML = groups.map(([size, label]) => {
+      const list = def.airports.filter((a) => a.size === size);
+      return list.length ? `<optgroup label="${label}">${list.map((a) => `<option value="${a.id}">${a.id} · ${a.name} · ${a.length} m</option>`).join('')}</optgroup>` : '';
+    }).join('');
+    sel.value = this.scn.airport;
+  }
+
+  /** one setting from the settings window (applies at once) */
+  setSetting(key, v) {
+    const g = this.game, fm = this.fm, efb = g.player.panel.efb;
+    g.audio.click();
+    switch (key) {
+      case 'mode':
+        settings.mode = v; saveSettings();
+        fm.arcade = v === 'arcade';
+        if (g.flightCfg) g.flightCfg.mode = v;
+        if (g.ui.syncFree) g.ui.syncFree({ mode: v });
+        efb.showFlash(v === 'arcade' ? 'Arcade: das Flugzeug ist unzerstörbar' : 'Realistisch: Schäden und Abstürze', 3, '#8fd8ff');
+        break;
+      case 'assist': case 'maneuver': g.action(key); break;
+      case 'hud': settings.hud = !settings.hud; saveSettings(); this.syncUi(); break;
+      case 'radioVoice': settings.radioVoice = !settings.radioVoice; saveSettings(); if (!settings.radioVoice) g.voice.stop(); break;
+      case 'traffic': settings.traffic = v; saveSettings(); break;
+      case 'world': this.scn.world = v; this.fillScenarioAirports(); break;
+      case 'start': this.scn.start = v; break;
+    }
+    this.refreshSettings();
+  }
+
+  refreshSettings() {
+    const w = this.el.querySelector('[data-w="settings"]'), fm = this.fm;
+    if (!w.firstChild) return;
+    const val = { mode: settings.mode || 'realistic', traffic: settings.traffic || 'normal', world: this.scn?.world, start: this.scn?.start };
+    w.querySelectorAll('[data-seg]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === val[sg.dataset.seg])));
+    const on = { assist: fm.assist, maneuver: fm.maneuver, hud: !!settings.hud, radioVoice: !!settings.radioVoice };
+    w.querySelectorAll('[data-sw]').forEach((b) => b.classList.toggle('on', !!on[b.dataset.sw]));
+  }
+}

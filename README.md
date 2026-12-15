@@ -100,7 +100,7 @@ npm run build   # erzeugt dist/game.js
 | R | Spoiler / Luftbremse |
 | Z | Autopilot an/aus (mit Autoschub) |
 | L | Landelicht |
-| Tab | Werkzeugleiste: Karte, Wetter, Zeit, Autopilot, Flugzeug |
+| Tab | Werkzeugleiste: Karte, Wetter, Zeit, Autopilot, Flugzeug, Einstellungen, Respawn |
 | Esc | Leiste schließen bzw. Pause |
 | iPad: wischen | Umschauen |
 | iPad: 2 Finger spreizen / zusammen | Zoom |
@@ -160,8 +160,18 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
 - **Respawn:** neu starten wie zuvor oder am nächsten Flughafen bzw. am Startflughafen (Startbahn, Vorfeld,
   In der Luft, Endanflug); Wetter und Uhrzeit bleiben.
 - **UI:** Bildschirm-Anzeigen an/aus (grün = an), wird gespeichert.
-- **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken,
-  Schadensliste und **Reparieren** (nur am Boden im Stand).
+- **Flugzeug:** **Flugzeug wechseln** im Flug (Position, Kurs und Höhe bleiben; in der Luft mindestens mit der
+  Fluggeschwindigkeit des neuen Typs), Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe,
+  Manövermodus, Volltanken, Schadensliste und **Reparieren** (nur am Boden im Stand).
+- **Einstellungen:** Spielmodus **Realistisch / Arcade**, Flughilfe, Manövermodus, Bildschirm-Anzeigen, Flugverkehr,
+  Funk vorlesen und **Szenario**: Karte, Flughafen und Startposition (Startbahn, Vorfeld, In der Luft, Endanflug)
+  wählen und direkt starten – wie im Startmenü, ohne zurück ins Menü.
+
+## Spielmodus: Realistisch oder Arcade
+Im Freeflight-Menü über „Abheben“ (und jederzeit in Tab → Einstellungen):
+- **Realistisch:** Schäden an einzelnen Teilen, Bruchlandungen, Notwasserung und Explosion bei schweren Abstürzen.
+- **Arcade:** das Flugzeug ist unzerstörbar – kein Schaden, kein Absturz. Wer in den Boden fliegt, wird abgefangen
+  und fliegt weiter; auf dem Wasser rollt man wie auf einer Piste.
 
 ## Kollisionen und Schäden
 

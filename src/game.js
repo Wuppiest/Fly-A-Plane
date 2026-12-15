@@ -321,25 +321,9 @@ export class Game {
     this.world.prepare({ x: sp.x, y: sp.y ?? ap.elev, z: sp.z });
     const fm = this.player.fm;
     fm.reset(sp);
-    // repaired aircraft, trees stand again
-    this.damageFx.clear();
-    this.damageVis.reset();
-    for (const t of this.felled) { this.world.scenery.standTree(t); t.down = false; }
-    this.felled.length = 0;
-    this.wreckTimer = 0;
     this.traffic.clear();
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
-    this.endCrashCam();
-    this.toolbar.toggle(false);
-    this.mapView.resetTrail();
-    this.player.landingLight = this.world.env.night > 0.3;
-    this.player.model.visible = true;
-    this.player.resetView();
-    this.player.acc = 0;
-    this.player.shake = 0;
-    this.player.input = { elevator: 0, aileron: 0, rudder: 0 };
-    this.player.panel.efb.flash = null;
-    this.crashTimer = 0;
+    this.afterReset();
     this.tutorial = null;
     this.voice.stop();
     if (cfg.lesson) {
@@ -353,6 +337,58 @@ export class Game {
     this.state = 'flying';
     this.input.requestLock();
     this.ui.onFlightStarted();
+  }
+
+  /** common state after the aircraft was placed (new flight, respawn, aircraft change) */
+  afterReset() {
+    // repaired aircraft, trees stand again
+    this.damageFx.clear();
+    this.damageVis.reset();
+    for (const t of this.felled) { this.world.scenery.standTree(t); t.down = false; }
+    this.felled.length = 0;
+    this.wreckTimer = 0;
+    this.player.fm.arcade = settings.mode === 'arcade';
+    this.endCrashCam();
+    this.toolbar.toggle(false);
+    this.mapView.resetTrail();
+    this.player.landingLight = this.world.env.night > 0.3;
+    this.player.model.visible = true;
+    this.player.resetView();
+    this.player.acc = 0;
+    this.player.shake = 0;
+    this.player.input = { elevator: 0, aileron: 0, rudder: 0 };
+    this.player.panel.efb.flash = null;
+    this.crashTimer = 0;
+  }
+
+  /** change the aircraft in flight: same place, heading and (at least flyable) speed */
+  switchAircraft(id) {
+    const a = AIRCRAFT.find((x) => x.id === id && x.available);
+    if (!a || this.tutorial || !this.flightCfg) return false;
+    const old = this.player.fm;
+    const f = new THREE.Vector3(0, 0, -1).applyQuaternion(old.quat);
+    const headingDeg = ((Math.atan2(f.x, -f.z) * 180) / Math.PI + 360) % 360;
+    const air = !old.state.onGround && !old.crashed && old.pos.y - this.world.groundAt(old.pos.x, old.pos.z, {}).h > 15;
+    const pos = old.pos.clone(), speed = old.vel.length();
+    const camView = this.viewMode;
+    this.setAircraft(id);
+    const fm = this.player.fm, sp = this.player.spec;
+    if (air) {
+      const s = sp.starts?.air || { speed: 50, throttle: 0.62 };
+      const ground = this.world.groundAt(pos.x, pos.z, {}).h;
+      fm.reset({ x: pos.x, z: pos.z, y: Math.max(pos.y, ground + 150), headingDeg, onGround: false,
+        speed: Math.max(speed, s.speed), throttle: s.throttle, pitchDeg: 0, gearUp: !!s.gearUp });
+    } else {
+      fm.reset({ x: pos.x, z: pos.z, headingDeg, onGround: true });
+      fm.controls.parkingBrake = true;
+    }
+    this.flightCfg = { ...this.flightCfg, aircraft: id };
+    if (this.ui.syncFree) this.ui.syncFree({ aircraft: id });
+    this.afterReset();
+    this.viewMode = camView;
+    this.freeflightPage(false);
+    this.input.reset();
+    return true;
   }
 
   freeflightPage(initial) {
