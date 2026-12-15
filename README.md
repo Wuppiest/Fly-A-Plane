@@ -54,6 +54,9 @@ npm run build   # erzeugt dist/game.js
   80 m Spannweite, vier großen Triebwerken, Vier- und Sechsrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
   nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER). Bei beiden Großraumjets: Anflug mit
   ca. 35–45 % Schub, abfangen ab etwa 40–50 ft.
+- **Antonov An-225 Mrija** (inspiriert): das größte Flugzeug der Welt – sechs Triebwerke unter dem
+  hängenden Schulterdecker-Flügel, Doppelleitwerk, 32 Räder in langen Fahrwerksverkleidungen, Steuerhörner.
+  Abheben bei ca. 155 kt nach rund 1500 m, nur an großen Flughäfen. Anflug mit ca. 140 kt und LANDEN-Klappen.
 - **Zwei Karten** (Auswahl unter Freeflight → Karte): **Festland** (Deutschland und Nachbarländer) und
   **Insel** (die 32 × 32 km große Ferieninsel mit 5 Flugplätzen). Das Tutorial spielt auf dem Festland.
 - **Festland** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen
@@ -84,7 +87,7 @@ npm run build   # erzeugt dist/game.js
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
-| G | Fahrwerk ein-/ausfahren (F-22, A320, 747, A380; Cessna und Cub fest) |
+| G | Fahrwerk ein-/ausfahren (F-22, A320, 747, A380, An-225; Cessna und Cub fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |

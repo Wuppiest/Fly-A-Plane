@@ -206,7 +206,7 @@ export function buildDeck(cp, T, room) {
     lit.box(0.02, 0.002, 0.005, r === 0 && c === 2 ? COL.litWhite : '#383c42', -0.17 + c * 0.048, 0.041, -13.274 + r * 0.035);
   }
   // thrust quadrant gates with detents
-  const qx = nEng === 4 ? 0.165 : 0.105;
+  const qx = nEng === 6 ? 0.165 : nEng === 4 ? 0.165 : 0.105;
   for (const s of [-1, 1]) {
     mg.box(0.014, 0.1, 0.24, '#25292e', s * qx, 0.07, -13.11);
     for (const [k, col] of [[0, '#ffffff'], [1, '#ffffff'], [2, '#ffffff'], [3, '#d22']]) {
@@ -221,14 +221,14 @@ export function buildDeck(cp, T, room) {
   for (let i = 0; i < 5; i++) mg.box(0.02, 0.003, 0.008, COL.white, 0.235, 0.082, -12.95 - i * 0.04 + 0.08);
   // engine master / fuel control switches
   mg.box(0.3, 0.012, 0.09, COL.plate, 0, 0.026, -12.85);
-  const engX = nEng === 4 ? [-0.09, -0.03, 0.03, 0.09] : [-0.05, 0.05];
+  const engX = nEng === 6 ? [-0.11, -0.066, -0.022, 0.022, 0.066, 0.11] : nEng === 4 ? [-0.09, -0.03, 0.03, 0.09] : [-0.05, 0.05];
   for (const x of engX) {
     mg.addAt(new THREE.CylinderGeometry(0.018, 0.018, 0.006, 12), COL.red, x, 0.035, -12.85);
     mg.addAt(new THREE.CylinderGeometry(0.007, 0.007, 0.04, 8), '#1a1c1f', x, 0.055, -12.85);
     mg.box(0.016, 0.022, 0.03, '#1a1c1f', x, 0.08, -12.85);
     lit.box(0.014, 0.002, 0.004, COL.litWhite, x, 0.0915, -12.85);
   }
-  mg.addAt(new THREE.CylinderGeometry(0.02, 0.022, 0.02, 10), COL.knob, nEng === 4 ? 0.13 : 0.11, 0.04, -12.82); // engine mode
+  mg.addAt(new THREE.CylinderGeometry(0.02, 0.022, 0.02, 10), COL.knob, nEng >= 4 ? 0.13 : 0.11, 0.04, -12.82); // engine mode
   // radio panels (RMP) and transponder, parking brake, rudder trim
   for (const s of [-1, 1]) {
     const R = new Plate(mg, frame(s * 0.115, 0.022, -12.7, -Math.PI / 2));

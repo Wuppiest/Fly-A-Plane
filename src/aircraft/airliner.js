@@ -149,7 +149,10 @@ export function buildAirliner(T, { interior = false } = {}) {
     }
   }
   // wing-to-body fairing
-  {
+  for (const p of T.pods || []) {
+    add(root, paintByNormal(new THREE.SphereGeometry(1, 24, 10).scale(p.w / 2, p.h / 2, p.d / 2).translate(p.x || 0, p.y, p.z), () => (p.top ? C.white : C.belly)), vcMat);
+  }
+  if (T.fairing) {
     const f = T.fairing;
     const g = f.round
       ? new THREE.SphereGeometry(1, 24, 10).scale(f.w / 2, f.h / 2, f.d / 2).translate(0, f.y, f.z)
@@ -189,14 +192,15 @@ export function buildAirliner(T, { interior = false } = {}) {
     const g = paintByNormal(surface(map, ra, rb, PROFILE_WEDGE), () => L.hstab || C.white);
     parts.elevators.push({ pivot: hinged(root, g, vcMat, map(ra.s, ra.le, 0), map(rb.s, rb.le, 0)), side });
   }
-  {
-    const map = (h, cz, nn) => [nn, FN.y + h, cz];
+  parts.rudders = [];
+  for (const fx of FN.xs || [0]) {
+    const map = (h, cz, nn) => [fx + nn, FN.y + h, cz];
     const F0 = FN.root, F1 = FN.tip;
     const ch0 = (F0.te - F0.le) * 0.23, ch1 = (F1.te - F1.le) * 0.32;
     add(root, paintByNormal(surface(map, { s: 0, ...F0, te: F0.te - ch0 }, { s: F1.h, ...F1, te: F1.te - ch1 }), () => L.tail), vcMat);
     const ra = { s: 0.05, le: F0.te - ch0, te: F0.te, t: F0.t * 0.3 }, rb = { s: F1.h - 0.05, le: F1.te - ch1, te: F1.te, t: F1.t * 0.35 };
     const g = paintByNormal(surface(map, ra, rb, PROFILE_WEDGE), () => L.tail);
-    parts.rudderReal = hinged(root, g, vcMat, map(ra.s, ra.le, 0), map(rb.s, rb.le, 0));
+    parts.rudders.push(hinged(root, g, vcMat, map(ra.s, ra.le, 0), map(rb.s, rb.le, 0)));
     // stripe across the fin (slightly thicker than the fin, so no shared faces)
     if (L.stripe) {
       const h0 = F1.h * 0.4, h1 = F1.h * 0.5;
@@ -269,7 +273,7 @@ export function buildAirliner(T, { interior = false } = {}) {
       sp.pivot.rotation.x = -sp.side * Math.max(roll, gs * 0.85);
     }
     for (const e of parts.elevators) e.pivot.rotation.x = -e.side * THREE.MathUtils.clamp(sf.elev, -1, 1) * 0.4;
-    parts.rudderReal.rotation.x = c.rudder * 0.45;
+    for (const r of parts.rudders) r.rotation.x = c.rudder * 0.45;
     const k = 1 - fm.gearPos; // 0 = down, 1 = up
     for (const gp of parts.gear) {
       gp.group.visible = gp.door ? fm.gearPos > 0.01 : fm.gearPos > 0.03;
@@ -379,13 +383,13 @@ function buildInterior(root, parts, T, prof, cockpit, liningTex) {
   add(cp, block([-13.70, -12.55], () => -0.23, () => 0.23, () => FY, (z) => (z < -13.3 ? 0.08 : 0.02)), C.panel);
   parts.thrustLevers = [];
   const nEng = T.engines.length;
-  const lx = nEng === 4 ? [-0.12, -0.04, 0.04, 0.12] : [-0.06, 0.06];
+  const lx = nEng === 6 ? [-0.125, -0.075, -0.025, 0.025, 0.075, 0.125] : nEng === 4 ? [-0.12, -0.04, 0.04, 0.12] : [-0.06, 0.06];
   for (const dx of lx) {
     const t = new THREE.Group();
     t.position.set(dx, 0.02, -13.12);
     cp.add(t);
     box(t, 0.03, 0.2, 0.03, C.dark, 0, 0.1, 0);
-    box(t, nEng === 4 ? 0.06 : 0.07, 0.04, 0.06, '#d8d8d8', 0, 0.2, 0);
+    box(t, nEng === 6 ? 0.04 : nEng === 4 ? 0.06 : 0.07, 0.04, 0.06, '#d8d8d8', 0, 0.2, 0);
     parts.thrustLevers.push(t);
   }
   const fl = new THREE.Group();
@@ -508,10 +512,11 @@ export function airlinerGeometrySpec(T, g) {
     { pos: [0, bottom(P.cylEnd + 0.28 * tl), P.cylEnd + 0.28 * tl], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
     { pos: [0, bottom(P.cylEnd + 0.6 * tl), P.cylEnd + 0.6 * tl], label: 'Heck aufgesetzt (Tailstrike)', skid: true },
     { pos: [0, bottom(zMid), zMid], label: 'Bauchlandung – Fahrwerk eingefahren?' },
-    { pos: [0, T.fairing.y - T.fairing.h / 2, T.fairing.z], label: 'Bauchlandung – Fahrwerk eingefahren?' },
+    ...(T.fairing ? [{ pos: [0, T.fairing.y - T.fairing.h / 2, T.fairing.z], label: 'Bauchlandung – Fahrwerk eingefahren?' }] : []),
+    ...(T.pods || []).filter((p) => !p.top).map((p) => ({ pos: [p.x || 0, p.y - p.h / 2, p.z], label: 'Bauchlandung – Fahrwerk eingefahren?' })),
     { pos: [0, bottom(P.cylEnd - 2), P.cylEnd - 2], label: 'Bauchlandung – Fahrwerk eingefahren?' },
     { pos: [0, crown(P.zTip + 0.3 * len), P.zTip + 0.3 * len], label: 'Überschlagen' },
-    { pos: [0, T.fin.y + T.fin.tip.h, T.fin.tip.le + 1], label: 'Überschlagen' },
+    ...(T.fin.xs || [0]).map((fx) => ({ pos: [fx, T.fin.y + T.fin.tip.h, T.fin.tip.le + 1], label: 'Überschlagen' })),
   ];
   const tailS = P.at(P.zEnd);
   return {

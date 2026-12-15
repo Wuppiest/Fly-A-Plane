@@ -244,8 +244,8 @@ function buildEwd(spec) {
   const d = new CanvasDisplay(S, S, SCREEN, SCREEN, { emissive: 0.85 });
   const E = spec.engine;
   let acc = 0;
-  const four = spec.engine.count === 4;
-  const R = four ? 40 : 62, fs = four ? 18 : 24;
+  const four = spec.engine.count >= 4, six = spec.engine.count === 6;
+  const R = six ? 29 : four ? 40 : 62, fs = six ? 14 : four ? 18 : 24;
   const dial = (ctx, cx, cy, value, max, label, fmt, red) => {
     const a0 = 150 * RAD, a1 = 390 * RAD;
     ctx.lineWidth = 4; ctx.strokeStyle = WHITE;
@@ -255,7 +255,7 @@ function buildEwd(spec) {
     const a = a0 + (a1 - a0) * f;
     ctx.strokeStyle = GREEN; ctx.lineWidth = 5;
     line(ctx, cx, cy, cx + Math.cos(a) * (R - 4), cy + Math.sin(a) * (R - 4));
-    const bw = four ? 56 : 74, bh = four ? 26 : 34;
+    const bw = six ? 42 : four ? 56 : 74, bh = six ? 22 : four ? 26 : 34;
     ctx.fillStyle = '#05070a'; ctx.fillRect(cx - 6, cy + 6, bw, bh);
     ctx.strokeStyle = GREY; ctx.lineWidth = 2; ctx.strokeRect(cx - 6, cy + 6, bw, bh);
     txt(ctx, fmt(value), cx + bw - 10, cy + 6 + bh / 2, fs, GREEN, 'right');
@@ -270,7 +270,7 @@ function buildEwd(spec) {
     // N1 follows the spool (idle ~22 %, takeoff ~100 %); EGT follows thrust
     const n1 = fm.engineRunning ? fm.rpm : Math.max(0, fm.rpm);
     const egt = fm.engineRunning ? 380 + fm.spool * 520 : 40;
-    const cxs = four ? [62, 182, 322, 442] : [120, 392];
+    const cxs = six ? [40, 120, 200, 296, 376, 456] : four ? [62, 182, 322, 442] : [120, 392];
     for (const cx of cxs) {
       dial(ctx, cx, 92, n1, 110, 'N1 %', (v) => (four ? v.toFixed(0) : v.toFixed(1)), 101 / 110);
       dial(ctx, cx, 222, egt, 1100, 'EGT °C', (v) => String(Math.round(v / 5) * 5), 0.95);
@@ -278,7 +278,7 @@ function buildEwd(spec) {
     if (four) { txt(ctx, 'N1 %', 252, 40, 18, WHITE); txt(ctx, 'EGT', 252, 170, 18, WHITE); }
     const ff = fm.engineRunning ? (E.gphIdle + E.gphMil * fm.spool) * KG_PER_GAL / cxs.length : 0;
     txt(ctx, 'FF KG/H', 256, 316, 18, WHITE);
-    for (const cx of four ? [90, 180, 332, 422] : [120, 392]) txt(ctx, String(Math.round(ff / 10) * 10), cx, 316, four ? 18 : 22, GREEN);
+    for (const cx of six ? [56, 136, 216, 312, 392, 472] : four ? [90, 180, 332, 422] : [120, 392]) txt(ctx, String(Math.round(ff / 10) * 10), cx, 316, six ? 15 : four ? 18 : 22, GREEN);
     const fob = (fm.fuel.left + fm.fuel.right) * KG_PER_GAL;
     const low = fob < spec.fuel.capacity * KG_PER_GAL * 0.1;
     txt(ctx, 'FOB:', 24, 362, 22, WHITE, 'left');
