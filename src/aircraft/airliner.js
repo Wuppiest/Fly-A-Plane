@@ -102,6 +102,26 @@ export function buildAirliner(T, { interior = false } = {}) {
     parts.flaps.push({ pivot: surf(sIn + gap, sK - gap), side });
     parts.flaps.push({ pivot: surf(sK + gap, sOut - gap), side });
     parts.ailerons.push({ pivot: surf(sOut + gap, sAil - gap), side });
+    // flap-track fairings ("canoes") under the wing: the front half is fixed,
+    // the rear half rides on the flap
+    {
+      const fIn = parts.flaps[parts.flaps.length - 2].pivot, fOut = parts.flaps[parts.flaps.length - 1].pivot;
+      const rP = 0.2 * kx;
+      const onPivot = (pivot, geo) => {
+        const h = pivot.parent;
+        geo.translate(-h.position.x, -h.position.y, -h.position.z);
+        geo.applyQuaternion(h.quaternion.clone().invert());
+        add(pivot, geo, C.belly);
+      };
+      const pods = [[sIn + (sK - sIn) * 0.55, fIn], [sK + (sOut - sK) * 0.3, fOut], [sK + (sOut - sK) * 0.68, fOut]];
+      for (const [s, pivot] of pods) {
+        const w = wAt(s), c = w.te - w.le, hinge = w.te - cs(s);
+        const y = wingY(s) - w.t * 0.12 - rP * 0.55;
+        const z0 = w.le + c * 0.42, z1 = hinge, z2 = w.te + c * 0.22;
+        add(root, new THREE.SphereGeometry(1, 10, 6).scale(rP * 0.8, rP, (z1 - z0) / 2 + rP).translate(side * s, y, (z0 + z1) / 2), C.belly);
+        onPivot(pivot, new THREE.SphereGeometry(1, 10, 6).scale(rP * 0.75, rP * 0.92, (z2 - z1) / 2).translate(side * s, y, (z1 + z2) / 2));
+      }
+    }
     // spoiler panels on the upper surface, ahead of the flaps
     for (const [s0, s1] of [[sIn + (sK - sIn) * 0.25, sK - gap * 3], [sK + gap * 3, sK + (sOut - sK) * 0.85]]) {
       const a = wAt(s0), b = wAt(s1);
@@ -131,7 +151,10 @@ export function buildAirliner(T, { interior = false } = {}) {
   // wing-to-body fairing
   {
     const f = T.fairing;
-    add(root, paintByNormal(new THREE.BoxGeometry(f.w, f.h, f.d).translate(0, f.y, f.z), () => C.belly), vcMat);
+    const g = f.round
+      ? new THREE.SphereGeometry(1, 24, 10).scale(f.w / 2, f.h / 2, f.d / 2).translate(0, f.y, f.z)
+      : new THREE.BoxGeometry(f.w, f.h, f.d).translate(0, f.y, f.z);
+    add(root, paintByNormal(g, () => C.belly), vcMat);
   }
 
   // ---------------- engines ----------------
@@ -216,9 +239,10 @@ export function buildAirliner(T, { interior = false } = {}) {
     beam(g, [0, 0, 0], [0, -M.len, 0], M.r * 0.45, M.r * 0.45, gearMat);
     beam(g, [-s * M.len * 0.75, -M.len * 0.07, 0.3 * M.r], [0, -M.len * 0.48, 0], M.r * 0.17, M.r * 0.17, gearMat);
     const name = M.x < 0 ? 'left' : 'right';
-    if (M.bogie === 'quad') {
-      box(g, M.w * 2.6, M.r * 0.3, M.r * 3.6, gearMat, 0, -M.len, 0);
-      for (const dz of [-M.r * 1.15, M.r * 1.15]) for (const dx of [-M.w * 0.85, M.w * 0.85]) {
+    if (M.bogie === 'quad' || M.bogie === 'six') {
+      const rows = M.bogie === 'six' ? [-M.r * 2.3, 0, M.r * 2.3] : [-M.r * 1.15, M.r * 1.15];
+      box(g, M.w * 2.6, M.r * 0.3, M.r * (M.bogie === 'six' ? 5.9 : 3.6), gearMat, 0, -M.len, 0);
+      for (const dz of rows) for (const dx of [-M.w * 0.85, M.w * 0.85]) {
         parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, dx, -M.len, dz, tireMat, gearMat, 12) });
       }
     } else {

@@ -8,41 +8,45 @@ const doorsUpper = [[-21.2, -20.2], [-1.9, -0.9], [10.2, 11.2]];
 
 export const A380_TYPE = {
   hull: {
-    body: { rx: 3.6, ry: 4.05, y0: 0 },
+    // tall egg-shaped double-deck section (8.4 m high, 7.1 m wide)
+    body: { rx: 3.58, ry: 4.45, y0: 0.23 },
+    // blunt, bulbous nose: low tip, cockpit windows between the decks and a
+    // high rounded forehead up to the upper deck
     nose: [
-      [-36.0, -1.15, -1.5, 0.08], [-35.8, -0.3, -2.35, 1.1], [-35.4, 0.45, -3.05, 1.95], [-34.8, 1.2, -3.5, 2.6],
-      [-34.0, 2.0, -3.8, 3.05], [-33.0, 2.75, -3.97, 3.35], [-31.8, 3.35, -4.03, 3.52], [-30.3, 3.8, -4.05, 3.58],
-      [-28.5, 4.05, -4.05, 3.6],
+      [-36.3, -0.95, -1.75, 0.1], [-36.15, -0.2, -2.55, 1.25], [-35.8, 0.55, -3.25, 2.15], [-35.2, 1.25, -3.75, 2.8],
+      [-34.4, 1.95, -4.05, 3.22], [-33.3, 2.75, -4.18, 3.47], [-32.0, 3.55, -4.22, 3.56], [-30.4, 4.2, -4.22, 3.58],
+      [-28.6, 4.55, -4.22, 3.58], [-27.0, 4.68, -4.22, 3.58],
     ],
     cylEnd: 13.4, tailK: 1.85,
     doors: [
       ...doorsMain.map(([z0, z1]) => ({ z0, z1, y0: -2.35, y1: -0.25 })),
-      ...doorsUpper.map(([z0, z1]) => ({ z0, z1, y0: 0.95, y1: 3.0 })),
+      ...doorsUpper.map(([z0, z1]) => ({ z0, z1, y0: 1.2, y1: 3.35 })),
     ],
     rows: [
       { y: -0.85, z0: -25.0, z1: 11.6, step: 0.53, skip: doorsMain.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.36, w: 0.25 },
-      { y: 2.1, z0: -23.0, z1: 12.2, step: 0.53, skip: doorsUpper.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.34, w: 0.24 },
+      { y: 2.45, z0: -23.0, z1: 12.2, step: 0.53, skip: doorsUpper.map(([a, b]) => [a - 0.2, b + 0.2]), h: 0.34, w: 0.24 },
     ],
     stripes: [{ y0: 0.5, y1: 0.62, z0: -34, z1: 30, color: '#e0b84a' }],
   },
   cockpit: { k: 1.1, y: 0.95, z: -33.5 },
   wing: {
+    // huge, thick wing: 33.5 deg sweep, very deep root, almost straight trailing edge
     y: -2.6, dihedral: 5.6, flapFrac: 0.22, flapStart: 4.3,
-    root: { s: 2.6, le: -14.0, te: 6.5, t: 2.0 }, kink: { s: 13.5, le: -4.8, te: 6.0, t: 1.25 }, tip: { s: 39.9, le: 15.5, te: 20.0, t: 0.35 },
-    winglet: { h: 2.0, down: 1.1, cant: 0, sweep: 1.6 },
+    root: { s: 3.0, le: -10.8, te: 8.6, t: 2.4 }, kink: { s: 15.5, le: -2.5, te: 9.4, t: 1.45 }, tip: { s: 39.9, le: 13.7, te: 17.6, t: 0.38 },
+    winglet: { h: 2.2, down: 1.2, cant: 0, sweep: 1.7 },
   },
-  fairing: { w: 7.0, h: 1.4, d: 22, y: -3.7, z: 0.5 },
+  fairing: { w: 7.8, h: 2.4, d: 26, y: -3.35, z: 1.0, round: true },
   engines: [-1, 1].flatMap((s) => [
-    { x: s * 15.1, y: -3.78, z: -5.1, r: 1.5, len: 5.5, pylonH: 1.8 },
-    { x: s * 25.7, y: -2.5, z: 3.0, r: 1.5, len: 5.5, pylonH: 1.56 },
+    { x: s * 15.1, y: -3.6, z: -4.0, r: 1.65, len: 6.5, pylonH: 1.65 },
+    { x: s * 25.7, y: -2.5, z: 3.0, r: 1.65, len: 6.5, pylonH: 1.6 },
   ]),
-  hstab: { y: 1.2, dihedral: 6, root: { s: 1.2, le: 26.5, te: 33.0, t: 0.7 }, tip: { s: 15.2, le: 33.5, te: 36.5, t: 0.22 } },
-  fin: { y: 2.5, root: { le: 21.5, te: 35.5, t: 0.8 }, tip: { h: 13.0, le: 32.0, te: 37.5, t: 0.3 } },
+  hstab: { y: 1.45, dihedral: 6, root: { s: 1.2, le: 26.0, te: 33.0, t: 0.75 }, tip: { s: 15.2, le: 33.3, te: 36.6, t: 0.22 } },
+  fin: { y: 2.95, root: { le: 20.5, te: 35.5, t: 0.85 }, tip: { h: 14.2, le: 32.0, te: 37.6, t: 0.3 } },
   gear: {
     nose: { y: -3.5, z: -28, len: 2.35, r: 0.65, w: 0.42, dx: 0.4 },
     mains: [-1, 1].flatMap((s) => [
       { x: s * 6.0, y: -2.9, z: 2.0, len: 2.9, r: 0.7, w: 0.45, bogie: 'quad', retract: 'in' },
-      { x: s * 2.1, y: -3.6, z: 5.5, len: 2.2, r: 0.7, w: 0.45, bogie: 'quad', retract: 'fwd' },
+      { x: s * 2.1, y: -3.6, z: 5.5, len: 2.2, r: 0.7, w: 0.45, bogie: 'six', retract: 'fwd' },
     ]),
   },
   livery: { tail: '#0e5f78', stripe: '#e0b84a', band: '#0e5f78', winglet: '#0e5f78' },

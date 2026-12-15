@@ -50,8 +50,8 @@ npm run build   # erzeugt dist/game.js
 - **Boeing 747-400** (inspiriert): Jumbo-Jet mit Oberdeck-Buckel, vier Triebwerken,
   Steuerhörnern statt Sidesticks und vier Fahrwerksbeinen. Die Flughilfe begrenzt die
   Schräglage auf 60°. Abheben bei ca. 160 kt nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER).
-- **Airbus A380** (inspiriert): Doppelstock-Riese mit 80 m Spannweite, vier Triebwerken,
-  Vierrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
+- **Airbus A380** (inspiriert): Doppelstock-Riese mit hohem, eiförmigem Rumpf, stumpfer Nase,
+  80 m Spannweite, vier großen Triebwerken, Vier- und Sechsrad-Drehgestellen und Airbus-Fly-by-Wire wie beim A320. Abheben bei ca. 155 kt
   nach rund 1500 m, nur an großen Flughäfen (z. B. FRA, MUC, BER). Bei beiden Großraumjets: Anflug mit
   ca. 35–45 % Schub, abfangen ab etwa 40–50 ft.
 - **Zwei Karten** (Auswahl unter Freeflight → Karte): **Festland** (Deutschland und Nachbarländer) und
@@ -178,7 +178,8 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
 
 ## Flugverkehr und Funk
 
-- KI-Flugzeuge an den Flughäfen in der Nähe (bis zu drei): Verkehrsflugzeuge in Airline-Farben und Kleinflugzeuge
+- KI-Flugzeuge an den Flughäfen in der Nähe (bis zu drei): Verkehrsflugzeuge in Airline-Farben (Zweistrahler,
+  Jumbos mit Buckel und Doppelstock-Riesen) und Kleinflugzeuge
   landen, rollen zum Vorfeld und parken; andere rollen zum Rollhalt, warten auf die Freigabe und starten.
 - **Luftverkehr:** Verkehrsflugzeuge überqueren die Gegend in Reiseflughöhe (mit Kondensstreifen) oder tiefer im
   Steig- bzw. Sinkflug; Kleinflugzeuge fliegen in 300–1100 m über Grund um den Spieler herum (folgen dem Gelände);

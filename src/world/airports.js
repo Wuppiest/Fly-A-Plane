@@ -468,7 +468,8 @@ export class Airport {
     rec.kind = 'Flugzeug'; rec.hard = 0.8;
     for (const [s, t, yaw] of jets) {
       if (rand() < 0.2) continue;
-      addParkedJet(mg, rand, t, apronH, -s, yaw, rand() < 0.15 ? 1.35 : 1);
+      const big = rand() < 0.15;
+      addParkedJet(mg, rand, t, apronH, -s, yaw, big ? 1.35 : 1, { variant: big ? (rand() < 0.5 ? 'jumbo' : 'super') : 'twin' });
     }
     stopRec();
     const struct = mg.mesh(lambert('#ffffff', { vertexColors: true }));
@@ -529,7 +530,12 @@ export class Airport {
 const LIVERIES = [['#1d3f7a', '#f2b632'], ['#c8102e', '#ffffff'], ['#0a6e4f', '#e9e9e9'], ['#14316b', '#d6001c'], ['#ef7d00', '#22313f'], ['#5b2a86', '#f0c419']];
 
 /** low-poly parked airliner added to a merger (nose toward -z before yaw) */
-export function addParkedJet(mg, rand, x, y, z, yaw, k, { livery = null, part = 'all' } = {}) {
+/**
+ * Simple merged airliner. variant: 'twin' (single aisle, two engines),
+ * 'jumbo' (upper-deck hump at the front, four engines) or 'super'
+ * (full-length double deck, four big engines).
+ */
+export function addParkedJet(mg, rand, x, y, z, yaw, k, { livery = null, part = 'all', variant = 'twin' } = {}) {
   const [tail, accent] = livery || LIVERIES[Math.floor(rand() * LIVERIES.length)];
   const body = part !== 'gear', gear = part !== 'body';
   const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)), new THREE.Vector3(k, k, k));
@@ -539,24 +545,39 @@ export function addParkedJet(mg, rand, x, y, z, yaw, k, { livery = null, part = 
     mg.add(geo, color, m);
   };
   const R = 1.98, cy = 3.2;
-  put(new THREE.CylinderGeometry(R, R, 26, 12), '#f4f5f6', 0, cy, -1, Math.PI / 2);
-  put(new THREE.CylinderGeometry(R, 0.45, 5.5, 12), '#f4f5f6', 0, cy + 0.25, -16.75, -Math.PI / 2); // nose
-  put(new THREE.CylinderGeometry(0.6, R, 9, 12), '#f4f5f6', 0, cy + 0.6, 16.5, -Math.PI / 2 + 0.08); // tail cone
-  put(new THREE.BoxGeometry(1.6, 0.55, 1.2), '#1c232b', 0, cy + 1.05, -16.0, 0.35); // cockpit windows
+  const four = variant !== 'twin', dd = variant === 'super';
+  // double deck: the fuselage is stretched upwards (bottom stays put)
+  const ky = dd ? 1.3 : 1, fy = cy + R * (ky - 1);
+  const tube = (g) => (dd ? g.scale(1, 1, ky) : g); // cylinder radius in z becomes height after the rotation
+  put(tube(new THREE.CylinderGeometry(R, R, 26, 12)), '#f4f5f6', 0, fy, -1, Math.PI / 2);
+  put(tube(new THREE.CylinderGeometry(R, dd ? 0.9 : 0.45, 5.5, 12)), '#f4f5f6', 0, fy + (dd ? -0.25 : 0.25), -16.75, Math.PI / 2); // nose (narrow end forward)
+  put(tube(new THREE.CylinderGeometry(0.6, R, 9, 12)), '#f4f5f6', 0, fy + 0.6, 16.5, Math.PI / 2 - 0.08); // tail cone (narrow end aft, raised)
+  if (variant === 'jumbo') {
+    // upper-deck hump over the front third, cockpit on top of it
+    put(new THREE.SphereGeometry(1, 12, 8).scale(1.4, 1.45, 7.2), '#f4f5f6', 0, cy + 1.05, -11.0);
+    put(new THREE.BoxGeometry(1.4, 0.45, 1.0), '#1c232b', 0, cy + 2.05, -16.6, 0.45);
+    for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.2, 0.3, 7), '#27303a', sgn * 1.36, cy + 1.55, -11.5);
+  } else {
+    put(new THREE.BoxGeometry(1.6, 0.55, 1.2), '#1c232b', 0, fy + (dd ? 0.2 : 1.05), dd ? -17.4 : -16.0, 0.35); // cockpit windows
+  }
   for (const sgn of [-1, 1]) {
     put(new THREE.BoxGeometry(0.2, 0.42, 21), '#27303a', sgn * (R - 0.04), cy + 0.45, -2); // window band
+    if (dd) put(new THREE.BoxGeometry(0.2, 0.38, 22), '#27303a', sgn * (R - 0.2), fy + 1.15, -2.5); // upper deck windows
     put(new THREE.BoxGeometry(0.2, 0.22, 24), accent, sgn * (R - 0.1), cy - 0.35, -1.5); // cheat line
   }
   // wings (swept boxes)
   for (const sgn of [-1, 1]) {
     put(new THREE.BoxGeometry(15.5, 0.35, 4.2), '#d9dde1', sgn * 8.6, cy - 1.0, 0.6, 0, -sgn * 0.42, sgn * 0.08);
     put(new THREE.BoxGeometry(0.25, 2.2, 1.6), tail, sgn * 16.2, cy + 0.3, 4.6, 0, 0, sgn * 0.15); // winglet
-    put(new THREE.CylinderGeometry(1.05, 0.9, 4.2, 10), '#c9cdd2', sgn * 5.6, cy - 2.3, -3.2, Math.PI / 2);
-    put(new THREE.CylinderGeometry(0.75, 0.75, 0.2, 10), '#2a2f35', sgn * 5.6, cy - 2.3, -5.35, Math.PI / 2);
+    const eng = four ? [[5.0, -2.25, -3.4], [10.0, -1.75, -1.2]] : [[5.6, -2.3, -3.2]];
+    for (const [ex, ey, ez] of eng) {
+      put(new THREE.CylinderGeometry(1.05, 0.9, 4.2, 10), '#c9cdd2', sgn * ex, cy + ey, ez, Math.PI / 2);
+      put(new THREE.CylinderGeometry(0.75, 0.75, 0.2, 10), '#2a2f35', sgn * ex, cy + ey, ez - 2.15, Math.PI / 2);
+    }
     put(new THREE.BoxGeometry(6.2, 0.22, 2.4), '#d9dde1', sgn * 3.5, cy + 0.9, 17.8, 0, -sgn * 0.5, 0);
     put(new THREE.CylinderGeometry(0.28, 0.28, 0.5, 8), '#222', sgn * 2.5, 0.28, 1.2, 0, 0, Math.PI / 2, true);
   }
-  put(new THREE.BoxGeometry(0.35, 6.2, 4.4), tail, 0, cy + 4.2, 17.2, -0.5, 0, 0); // fin
+  put(new THREE.BoxGeometry(0.35, 6.2, 4.4), tail, 0, fy + 4.2, 17.2, -0.5, 0, 0); // fin
   put(new THREE.CylinderGeometry(0.22, 0.22, 0.4, 8), '#222', 0, 0.22, -11.5, 0, 0, Math.PI / 2, true);
   put(new THREE.BoxGeometry(0.2, 1.2, 0.2), '#888', 0, 0.8, -11.5, 0, 0, 0, true);
   for (const sgn of [-1, 1]) put(new THREE.BoxGeometry(0.25, 1.2, 0.25), '#888', sgn * 2.5, 0.9, 1.2, 0, 0, 0, true);

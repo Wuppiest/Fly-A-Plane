@@ -2,7 +2,7 @@
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
 import { paint, paintByNormal } from '../util/geo.js';
-import { mat, vcMat, add, box, beam, frustum, sideExtrude, wheel } from './modelkit.js';
+import { mat, vcMat, add, box, beam, frustum, sideExtrude, wheel, loft } from './modelkit.js';
 import { flapRowY } from './instruments.js';
 
 const D = Math.PI / 180;
@@ -127,11 +127,14 @@ export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
   box(root, 0.008, 0.07, 2.5, stripeCol, -0.426, 0.06, 2.6, -0.06, 0.137, 0);
   box(root, 0.008, 0.07, 2.5, stripeCol, 0.426, 0.06, 2.6, -0.06, -0.137, 0);
   // fin & rudder
-  add(root, paint(sideExtrude([[3.9, 0.4], [5.0, 0.4], [5.0, 1.95], [4.72, 1.95]], 0.07).translate(-0.035, 0, 0), COLORS.white), vcMat);
+  // swept fin with the long dorsal fillet typical of the type
+  add(root, paint(sideExtrude([[2.3, 0.7], [5.0, 0.4], [5.0, 1.92], [4.5, 1.92], [3.55, 0.92], [2.65, 0.8]], 0.07).translate(-0.035, 0, 0), COLORS.white), vcMat);
+  // rear "omni-vision" window behind the wing
+  box(root, 0.74, 0.012, 0.62, '#26313d', 0, 0.874, 1.68, 0.134, 0, 0);
   const rudder = new THREE.Group();
   rudder.position.set(0, 0, 5.0);
   root.add(rudder);
-  add(rudder, paint(sideExtrude([[0, 0.2], [0.42, 0.32], [0.36, 1.95], [0, 1.95]], 0.06).translate(-0.03, 0, 0), stripeCol), vcMat);
+  add(rudder, paint(sideExtrude([[0, 0.2], [0.42, 0.32], [0.3, 1.92], [0, 1.92]], 0.06).translate(-0.03, 0, 0), stripeCol), vcMat);
   parts.rudder = rudder;
   // horizontal stabiliser & elevator
   box(root, 3.4, 0.06, 0.62, COLORS.white, 0, 0.3, 4.64);
@@ -142,14 +145,23 @@ export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
   parts.elevator = elevator;
 
   // ---------------- wing ----------------
-  const wingProfile = [[-0.47, 0.99], [-0.4, 1.04], [-0.2, 1.08], [0.3, 1.075], [0.72, 1.02], [0.72, 0.945], [0.2, 0.932], [-0.3, 0.932], [-0.44, 0.95]];
-  const wing = sideExtrude(wingProfile, 11.0).translate(-5.5, 0, 0);
+  // constant-chord centre section and tapered outer panels (leading edge
+  // swept back, trailing edge straight), like the real wing
+  const WTE = 0.9, cK = 1.37 / 1.19;
+  const wingProfile = [[-0.47, 0.99], [-0.4, 1.04], [-0.2, 1.08], [0.3, 1.075], [0.72, 1.02], [0.72, 0.945], [0.2, 0.932], [-0.3, 0.932], [-0.44, 0.95]]
+    .map(([z, y]) => [-0.47 + (z + 0.47) * cK, y]);
+  const wing = sideExtrude(wingProfile, 5.2).translate(-2.6, 0, 0);
   add(root, paint(wing, COLORS.white), vcMat);
-  for (const s of [-1, 1]) box(root, 0.1, 0.18, 1.22, stripeCol, s * 5.53, 1.0, 0.13);
+  const tipK = 0.68;
+  const ringAt = (x, k) => wingProfile.map(([z, y]) => [x, 0.98 + (y - 0.98) * (0.7 + 0.3 * k), WTE - (WTE - z) * k]);
+  for (const s of [-1, 1]) {
+    add(root, paint(loft([ringAt(s * 2.6, 1), ringAt(s * 5.5, tipK)], { capEnd: true }), COLORS.white), vcMat);
+    box(root, 0.08, 0.15, (WTE + 0.47) * tipK + 0.32, stripeCol, s * 5.52, 0.995, WTE - ((WTE + 0.47) * tipK) / 2 + 0.16);
+  }
   const teProfile = [[0, 1.02 - 0.98], [0.34, 0.978 - 0.98], [0, 0.945 - 0.98]];
   const mkSurface = (x0, x1, color) => {
     const g = new THREE.Group();
-    g.position.set(0, 0.98, 0.72);
+    g.position.set(0, 0.98, WTE);
     add(g, paint(sideExtrude(teProfile, x1 - x0).translate(x0, 0, 0), color), vcMat);
     root.add(g);
     return g;

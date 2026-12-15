@@ -30,7 +30,7 @@ export const A320_TYPE = {
     root: { s: 1.2, le: -3.6, te: 3.05, t: 0.75 }, kink: { s: 6.2, le: -1.4, te: 2.7, t: 0.55 }, tip: { s: 16.9, le: 4.05, te: 5.6, t: 0.18 },
     winglet: { h: 2.4, cant: 10, sweep: 1.95 },
   },
-  fairing: { w: 3.4, h: 0.7, d: 9.0, y: -1.9, z: 0.2 },
+  fairing: { w: 3.9, h: 1.1, d: 11.0, y: -1.75, z: 0.4, round: true },
   engines: [-1, 1].map((s) => ({ x: s * 5.75, y: -2.13, z: -4.0, r: 1.2, len: 4.3, pylonH: 0.75 })),
   hstab: { y: 0.55, dihedral: 6, root: { s: 1.4, le: 15.9, te: 19.4, t: 0.32 }, tip: { s: 6.25, le: 19.0, te: 20.5, t: 0.1 } },
   fin: { y: 1.35, root: { le: 13.6, te: 20.6, t: 0.4 }, tip: { h: 6.1, le: 18.6, te: 21.1, t: 0.14 } },

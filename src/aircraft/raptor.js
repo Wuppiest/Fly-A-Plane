@@ -70,8 +70,8 @@ export const RAPTOR = {
     { pos: [0, -0.66, -6.4], label: 'Bauchlandung – Fahrwerk eingefahren?' },
     { pos: [0, -0.88, -1.0], label: 'Bauchlandung – Fahrwerk eingefahren?' },
     { pos: [0, -0.8, 4.0], label: 'Bauchlandung – Fahrwerk eingefahren?' },
-    { pos: [-2.99, 2.94, 8.0], label: 'Überschlagen' },
-    { pos: [2.99, 2.94, 8.0], label: 'Überschlagen' },
+    { pos: [-3.16, 3.2, 7.9], label: 'Überschlagen' },
+    { pos: [3.16, 3.2, 7.9], label: 'Überschlagen' },
     { pos: [0, 1.47, -4.6], label: 'Überschlagen' },
   ],
   vspeeds: { vs0: 105, vs1: 115, vr: 130, vx: 200, vy: 300, vfe: 250, vno: 600, vne: 800 },
@@ -169,7 +169,8 @@ export function buildRaptorModel({ interior = false } = {}) {
   root.add(stabPivot);
   for (const side of [-1, 1]) {
     const map = (s, c, n) => [side * s, n, c - 7.8];
-    const g = surface(map, { s: 1.25, le: 6.4, te: 9.3, t: 0.12 }, { s: 4.4, le: 8.7, te: 9.6, t: 0.03 });
+    // diamond planform like the wing: swept leading edge, forward-swept trailing edge
+    const g = surface(map, { s: 1.25, le: 6.3, te: 9.75, t: 0.12 }, { s: 4.42, le: 9.0, te: 9.2, t: 0.03 });
     add(stabPivot, paintByNormal(g, skin), vcMat);
   }
   parts.elevator = stabPivot;
@@ -179,7 +180,7 @@ export function buildRaptorModel({ interior = false } = {}) {
   parts.rudders = [];
   for (const side of [-1, 1]) {
     const map = (h, c, n) => [side * (1.75 + h * Math.sin(cant)) + n * Math.cos(cant), 0.55 + h * Math.cos(cant) - side * n * Math.sin(cant), c];
-    const F = { h0: 0, h1: 2.7, le0: 4.3, le1: 6.9, te0: 8.3, te1: 8.2, t0: 0.14, t1: 0.04 };
+    const F = { h0: 0, h1: 3.0, le0: 4.2, le1: 7.05, te0: 8.35, te1: 8.15, t0: 0.15, t1: 0.04 };
     const fAt = (h) => {
       const f = h / F.h1;
       return { s: h, le: F.le0 + (F.le1 - F.le0) * f, te: F.te0 + (F.te1 - F.te0) * f, t: F.t0 + (F.t1 - F.t0) * f };
@@ -187,7 +188,7 @@ export function buildRaptorModel({ interior = false } = {}) {
     const seg = (a, b) => add(root, paintByNormal(surface(map, a, b), skin), vcMat);
     seg(fAt(0), fAt(0.3));
     seg(cut(fAt(0.3)), cut(fAt(1.75)));
-    seg(fAt(1.75), fAt(2.7));
+    seg(fAt(1.75), fAt(3.0));
     const a = fAt(0.32), b = fAt(1.73);
     const ra = { s: 0.32, le: a.te - SURF_C, te: a.te, t: a.t * 0.35 };
     const rb = { s: 1.73, le: b.te - SURF_C, te: b.te, t: b.t * 0.35 };

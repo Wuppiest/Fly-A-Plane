@@ -85,16 +85,20 @@ export class Traffic {
     const g = new THREE.Group();
     let gear = null;
     if (kind === 'jet') {
-      const k = Math.random() < 0.2 ? 1.3 : 1;
+      // mostly single-aisle twins, some jumbos (hump) and double-deckers
+      const r = Math.random();
+      const variant = r < 0.12 ? 'jumbo' : r < 0.2 ? 'super' : 'twin';
+      const k = variant === 'jumbo' ? 1.65 : variant === 'super' ? 1.7 : r < 0.4 ? 1.3 : 1;
       const mb = new Merger();
-      addParkedJet(mb, this.rand, 0, 0, 0, 0, k, { livery: airline.livery, part: 'body' });
+      addParkedJet(mb, this.rand, 0, 0, 0, 0, k, { livery: airline.livery, part: 'body', variant });
       const body = mb.mesh(this.mat);
       body.castShadow = true;
       const mg = new Merger();
-      addParkedJet(mg, this.rand, 0, 0, 0, 0, k, { livery: airline.livery, part: 'gear' });
+      addParkedJet(mg, this.rand, 0, 0, 0, 0, k, { livery: airline.livery, part: 'gear', variant });
       gear = mg.mesh(this.mat);
       g.add(body, gear);
       g.userData.scale = k;
+      g.userData.variant = variant;
       const tip = 16.6 * k;
       this.addLights(g, [-tip, 2.4 * k, 4.4 * k], [tip, 2.4 * k, 4.4 * k], [0, 4.9 * k, 21 * k], [0, 0.9 * k, -15 * k], [0, 5.6 * k, 0]);
     } else {
