@@ -98,6 +98,13 @@ export class AudioEngine {
     const run = fm.engineRunning && !fm.crashed;
     if (fm.spec.engine.type === 'jet') {
       this.updateJet(fm, t, run);
+      if (fm.spec.engine.turboprop) {
+        // turboprop: constant-speed propellers drone over a softer turbine whine
+        const n = fm.spool;
+        this.propOsc.frequency.setTargetAtTime(run ? 62 + 10 * n : 20, t, 0.2);
+        this.propGain.gain.setTargetAtTime(run ? 0.07 + 0.11 * n : 0, t, 0.15);
+        this.whineGain.gain.setTargetAtTime(run ? 0.015 + 0.02 * n : 0, t, 0.15);
+      }
     } else {
       this.whineGain.gain.setTargetAtTime(0, t, 0.1);
       this.abGain.gain.setTargetAtTime(0, t, 0.1);

@@ -8,6 +8,11 @@ import { A320 } from './aircraft/a320.js';
 import { A380 } from './aircraft/a380.js';
 import { AN225 } from './aircraft/an225.js';
 import { B747 } from './aircraft/b747.js';
+import { B737 } from './aircraft/b737.js';
+import { B777 } from './aircraft/b777.js';
+import { A350 } from './aircraft/a350.js';
+import { E190 } from './aircraft/e190.js';
+import { C130 } from './aircraft/c130.js';
 import { bakeGroup, lambert } from './util/geo.js';
 import { Input } from './input.js';
 import { AudioEngine, Voice } from './audio.js';
@@ -28,9 +33,14 @@ export const AIRCRAFT = [
   { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
   { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },
+  { id: 'e190', name: 'Embraer E190', spec: E190, available: true, info: 'Regionaljet · 2 Triebwerke · 100 Sitze' },
   { id: 'a320', name: 'Airbus A320neo', spec: A320, available: true, info: 'Verkehrsflugzeug · 2 Triebwerke · Fly-by-Wire' },
+  { id: 'b737', name: 'Boeing 737-800', spec: B737, available: true, info: 'Kurzstrecken-Klassiker · 2 Triebwerke' },
+  { id: 'a350', name: 'Airbus A350-900', spec: A350, available: true, info: 'Langstrecke · 2 Triebwerke · gebogene Winglets' },
+  { id: 'b777', name: 'Boeing 777-300ER', spec: B777, available: true, info: 'Langstrecke · größte Zweistrahler-Triebwerke' },
   { id: 'b747', name: 'Boeing 747-400', spec: B747, available: true, info: 'Jumbo-Jet · 4 Triebwerke · Oberdeck' },
   { id: 'a380', name: 'Airbus A380', spec: A380, available: true, info: 'Doppelstock-Riese · 4 Triebwerke' },
+  { id: 'c130', name: 'Lockheed C-130 Hercules', spec: C130, available: true, info: 'Transporter · 4 Turboprops · Kurzstart' },
   { id: 'an225', name: 'Antonov An-225 Mrija', spec: AN225, available: true, info: 'Größtes Flugzeug der Welt · 6 Triebwerke' },
 ];
 

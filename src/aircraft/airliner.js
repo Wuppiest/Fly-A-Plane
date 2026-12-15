@@ -8,7 +8,7 @@
 // Model frame: +X right, +Y up, -Z forward, origin = centre of gravity.
 import * as THREE from 'three';
 import { paintByNormal } from '../util/geo.js';
-import { add, box, beam, mat, vcMat, surface, hinged, PROFILE_WEDGE, wheel } from './modelkit.js';
+import { add, box, beam, mat, vcMat, surface, hinged, PROFILE_WEDGE, wheel, sideExtrude } from './modelkit.js';
 import { buildPilot } from './exterior.js';
 import { buildDeck } from './airlinerDeck.js';
 import { makeProfile, shellGeometry, capGeometry, hullTextures, liningHalfWidth, liningTop, LINING_SCALE } from './airlinerHull.js';
@@ -44,7 +44,7 @@ export function buildAirliner(T, { interior = false } = {}) {
   const parts = {};
   const L = T.livery;
   const C = {
-    white: '#f2f3f5', door: '#d3d9df', belly: L.belly || '#cfd5dc', window: '#1a2331', grey: '#a9b0b8', dark: '#2b2f35',
+    white: L.base || '#f2f3f5', door: '#d3d9df', belly: L.belly || '#cfd5dc', window: '#1a2331', grey: '#a9b0b8', dark: '#2b2f35',
     fan: '#24272b', metal: '#c2c7cc', tire: '#1d1d1d', gear: '#d9dcdf', inlet: '#8d939a',
   };
 
@@ -138,7 +138,20 @@ export function buildAirliner(T, { interior = false } = {}) {
       parts.spoilers.push({ pivot: hinged(root, g, vcMat, mapS(s0, ra.le, 0), mapS(s1, rb.le, 0)), side });
     }
     // winglet / sharklet
-    if (W.winglet) {
+    if (W.winglet && W.winglet.curve) {
+      // curved (blended) winglet: segments turning up from the wing plane
+      const wl = W.winglet, t = W.tip, cants = [72, 48, wl.cant];
+      let x0 = span, y0 = wingY(span), h0 = 0;
+      for (let i = 0; i < 3; i++) {
+        const hs = wl.h / 3, ca = cants[i] * D;
+        const f0 = h0 / wl.h, f1 = (h0 + hs) / wl.h;
+        const sec = (f) => ({ le: t.le + wl.sweep * f, te: t.te + (wl.sweep * 0.4 - (t.te - t.le) * 0.45) * f, t: t.t * (1 - 0.65 * f) });
+        const bx = x0, by = y0;
+        const map2 = (h, cz, nn) => [side * (bx + nn * 0.2 * Math.cos(ca) + (h - h0) * Math.sin(ca)), by + (h - h0) * Math.cos(ca) - nn * 0.2 * Math.sin(ca), cz];
+        add(root, paintByNormal(surface(map2, { s: h0, ...sec(f0) }, { s: h0 + hs, ...sec(f1) }), () => L.winglet), vcMat);
+        x0 += hs * Math.sin(ca); y0 += hs * Math.cos(ca); h0 += hs;
+      }
+    } else if (W.winglet) {
       const wl = W.winglet, t = W.tip;
       const map2 = (h, cz, nn) => [side * (span + nn * 0.2 + h * Math.tan(wl.cant * D)), wingY(span) + h, cz];
       add(root, paintByNormal(surface(map2, { s: 0, le: t.le, te: t.te, t: t.t }, { s: wl.h, le: t.le + wl.sweep, te: t.te + wl.sweep * 0.4, t: t.t * 0.35 }), () => L.winglet), vcMat);
@@ -162,9 +175,41 @@ export function buildAirliner(T, { interior = false } = {}) {
 
   // ---------------- engines ----------------
   const inletMat = new THREE.MeshLambertMaterial({ color: C.inlet, side: THREE.BackSide, flatShading: true });
+  parts.props = [];
+  const discMat = new THREE.MeshBasicMaterial({ color: '#2a2d31', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
   for (const e of T.engines) {
+    if (e.prop) {
+      // turboprop: slim nacelle under the wing, spinner and a four-blade propeller
+      const g = new THREE.Group();
+      g.position.set(e.x, e.y, e.z);
+      root.add(g);
+      const r = e.r, Ln = e.len, P = e.prop;
+      add(g, new THREE.CylinderGeometry(r * 0.92, r * 0.55, Ln, 12).rotateX(-Math.PI / 2), C.white, 0, 0, 0);
+      add(g, new THREE.SphereGeometry(1, 12, 8).scale(r * 0.95, r * 0.95, r * 1.2), C.white, 0, 0, -Ln / 2);
+      add(g, new THREE.BoxGeometry(r * 0.5, r * 0.6, Ln * 0.5), C.dark, 0, -r * 0.75, -Ln * 0.18); // oil cooler intake
+      box(g, r * 0.5, e.pylonH, Ln * 0.6, C.white, 0, r * 0.5 + e.pylonH / 2, Ln * 0.1);
+      const hub = new THREE.Group();
+      hub.position.set(0, 0, -Ln / 2 - r * 1.25);
+      g.add(hub);
+      add(hub, new THREE.ConeGeometry(r * 0.55, r * 1.1, 12).rotateX(-Math.PI / 2), C.grey, 0, 0, -r * 0.15);
+      const prop = new THREE.Group();
+      hub.add(prop);
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Group();
+        b.rotation.z = (i * Math.PI) / 2;
+        prop.add(b);
+        const bl = add(b, new THREE.BoxGeometry(P.chord, P.r - r * 0.35, P.chord * 0.18), C.dark, 0, r * 0.35 + (P.r - r * 0.35) / 2, 0);
+        bl.rotation.y = 0.35; // blade pitch
+        add(b, new THREE.BoxGeometry(P.chord * 1.02, P.r * 0.08, P.chord * 0.2), '#f4d03f', 0, P.r * 0.95, 0); // tip
+      }
+      const disc = add(hub, new THREE.CircleGeometry(P.r, 28), discMat, 0, 0, 0.02);
+      disc.renderOrder = 2;
+      parts.props.push({ prop, disc });
+      continue;
+    }
     const g = new THREE.Group();
     g.position.set(e.x, e.y, e.z);
+    if (e.flatY) g.scale.y = e.flatY; // flattened nacelle (737-style)
     root.add(g);
     const r = e.r, Ln = e.len;
     // rotateX(-90deg) puts the cylinder's top radius at the front (-z)
@@ -177,7 +222,7 @@ export function buildAirliner(T, { interior = false } = {}) {
     add(g, new THREE.ConeGeometry(r * 0.35, r * 0.85, 10).rotateX(Math.PI / 2), C.dark, 0, -0.04 * r, Ln / 2 + r * 1.35);
     add(g, new THREE.CylinderGeometry(r * 1.012, r * 0.99, r * 0.42, 14, 1, true).rotateX(-Math.PI / 2), L.band, 0, 0, -Ln / 2 + r * 0.8);
     // pylon up into the wing
-    box(g, r * 0.27, e.pylonH, Ln * 0.98, C.white, 0, r * 0.4 + e.pylonH / 2, Ln * 0.2);
+    box(g, r * 0.27, e.pylonH / (e.flatY || 1), Ln * 0.98, C.white, 0, r * 0.4 + e.pylonH / (e.flatY || 1) / 2, Ln * 0.2);
   }
 
   // ---------------- tail ----------------
@@ -191,6 +236,13 @@ export function buildAirliner(T, { interior = false } = {}) {
     const ra = { s: A0.s + 0.02, le: A0.te - ch0, te: A0.te, t: A0.t * 0.3 }, rb = { s: A1.s - 0.02, le: A1.te - ch1, te: A1.te, t: A1.t * 0.35 };
     const g = paintByNormal(surface(map, ra, rb, PROFILE_WEDGE), () => L.hstab || C.white);
     parts.elevators.push({ pivot: hinged(root, g, vcMat, map(ra.s, ra.le, 0), map(rb.s, rb.le, 0)), side });
+  }
+  if (FN.dorsal) {
+    // dorsal fin fillet running forward along the crown into the fin
+    const d = FN.dorsal, F0 = FN.root;
+    const g = sideExtrude([[F0.le - d.len, FN.y - 0.35], [F0.le + d.len * 0.25, FN.y - 0.35], [F0.le + d.len * 0.25, FN.y + d.h], [F0.le, FN.y + d.h]], F0.t * 0.8);
+    g.translate(-F0.t * 0.4, 0, 0);
+    add(root, paintByNormal(g, () => L.tail), vcMat);
   }
   parts.rudders = [];
   for (const fx of FN.xs || [0]) {
@@ -249,12 +301,15 @@ export function buildAirliner(T, { interior = false } = {}) {
       for (const dz of rows) for (const dx of [-M.w * 0.85, M.w * 0.85]) {
         parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, dx, -M.len, dz, tireMat, gearMat, 12) });
       }
+    } else if (M.bogie === 'single') {
+      parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, 0, -M.len, 0, tireMat, gearMat, 12) });
     } else {
       box(g, M.w * 3, M.r * 0.3, M.r * 0.38, gearMat, 0, -M.len, 0);
       for (const dx of [-M.w * 1.15, M.w * 1.15]) parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, dx, -M.len, 0, tireMat, gearMat, 12) });
     }
     // wing gear folds inwards, body gear forwards
     if (M.retract === 'fwd') parts.gear.push({ group: g, retract: (k) => { g.rotation.x = -k * 1.5; } });
+    else if (M.retract === 'up') parts.gear.push({ group: g, stay: true, retract: (k) => { g.position.y = M.y + k * (M.len + M.r * 0.6); } }); // into the sponson
     else parts.gear.push({ group: g, retract: (k) => { g.rotation.z = -s * k * 1.5; } });
   }
 
@@ -276,7 +331,7 @@ export function buildAirliner(T, { interior = false } = {}) {
     for (const r of parts.rudders) r.rotation.x = c.rudder * 0.45;
     const k = 1 - fm.gearPos; // 0 = down, 1 = up
     for (const gp of parts.gear) {
-      gp.group.visible = gp.door ? fm.gearPos > 0.01 : fm.gearPos > 0.03;
+      gp.group.visible = gp.door ? fm.gearPos > 0.01 : gp.stay || fm.gearPos > 0.03;
       gp.retract(gp.door ? Math.min(1, k * 3) : k);
     }
     if (parts.thrustLevers) {

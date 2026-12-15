@@ -165,6 +165,14 @@ export class PlayerAircraft {
       h.rotation.y = approach(h.rotation.y, -c.aileron * 0.35 - c.rudder * 0.2, 1.5, dt);
       h.rotation.x = approach(h.rotation.x, c.elevator * 0.12, 1, dt);
     }
+    // turboprops (airliner kit): blades at low speed, a blur disc at speed
+    if (p.props && p.props.length) {
+      const run = fm.spec.engine.type === 'jet' ? (fm.engineRunning ? 0.35 + 0.65 * fm.spool : Math.min(0.3, fm.state.ias / 120)) : clamp(fm.rpm / 1500, 0, 1);
+      this.propAngle += run * 2 * Math.PI * dt * (run > 0.5 ? 2.3 : 6);
+      const spin = clamp((run - 0.25) / 0.35, 0, 1);
+      p.props[0].disc.material.opacity = spin * (this.view === 'chase' ? 0.28 : 0.05);
+      for (const q of p.props) { q.prop.rotation.z = this.propAngle; q.prop.visible = spin < 0.7; }
+    }
     // propeller: real blades at low rpm, translucent disc when spinning fast
     if (p.prop) {
       this.propAngle += (fm.rpm / 60) * Math.PI * 2 * dt * (fm.rpm > 900 ? 0.137 : 1);

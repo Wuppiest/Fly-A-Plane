@@ -216,7 +216,7 @@ const mix = (out, c, a) => { if (a <= 0) return; for (let i = 0; i < 3; i++) out
 function makePainter(T, eye, kc) {
   const H = T.hull, L = T.livery;
   const C = {
-    white: rgb('#f2f3f5'), belly: rgb(L.belly || '#cfd5dc'), win: rgb('#1b2431'), winHi: rgb('#3a4f66'), frame: rgb('#14181d'),
+    white: rgb(L.base || '#f2f3f5'), belly: rgb(L.belly || '#cfd5dc'), win: rgb('#1b2431'), winHi: rgb('#3a4f66'), frame: rgb('#14181d'),
     door: rgb('#9aa3ab'), paxWin: rgb('#1e2733'), paxRim: rgb('#b4bbc2'),
   };
   const stripes = (H.stripes || []).map((s) => ({ ...s, c: rgb(s.color) }));
@@ -253,9 +253,11 @@ function makePainter(T, eye, kc) {
     }
     // cockpit windows (eye based, margin in degrees)
     const m = cockpitMargin(eye, kc, x, y, z);
-    if (m > -1.5) {
+    const mask = L.mask || 0; // dark painted surround of the windows ("raccoon mask")
+    if (m > -1.5 - mask) {
       const dist = Math.hypot(x - Math.sign(x) * Math.abs(eye[0]), y - eye[1], z - eye[2]);
       const wDeg = (W / dist) * 57.3;
+      if (mask) mix(out, C.frame, cover(-m - mask, wDeg * 2));
       mix(out, C.frame, cover(-m - 0.45, wDeg));
       const f = clamp01((y - eye[1] + 0.2 * kc) / (0.6 * kc)); // a little sky reflection at the top
       for (let i = 0; i < 3; i++) tmp[i] = C.win[i] + (C.winHi[i] - C.win[i]) * f;
