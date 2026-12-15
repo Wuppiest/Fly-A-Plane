@@ -176,6 +176,8 @@ export function buildAirliner(T, { interior = false } = {}) {
   // ---------------- engines ----------------
   const inletMat = new THREE.MeshLambertMaterial({ color: C.inlet, side: THREE.BackSide, flatShading: true });
   parts.props = [];
+  parts.fans = [];
+  parts.sleeves = [];
   const discMat = new THREE.MeshBasicMaterial({ color: '#2a2d31', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
   for (const e of T.engines) {
     if (e.prop) {
@@ -213,11 +215,31 @@ export function buildAirliner(T, { interior = false } = {}) {
     root.add(g);
     const r = e.r, Ln = e.len;
     // rotateX(-90deg) puts the cylinder's top radius at the front (-z)
-    add(g, new THREE.CylinderGeometry(r, r * 0.85, Ln, 14, 1, true).rotateX(-Math.PI / 2), C.white);
+    // outer cowl in two parts: the fixed front and the reverser sleeve, which
+    // slides aft and opens the dark cascade band in between
+    const LF = Ln * 0.68, rJ = r - (r * 0.15) * 0.68;
+    add(g, new THREE.CylinderGeometry(r, rJ, LF, 14, 1, true).rotateX(-Math.PI / 2), C.white, 0, 0, -Ln / 2 + LF / 2);
+    const sleeve = new THREE.Group();
+    g.add(sleeve);
+    add(sleeve, new THREE.CylinderGeometry(rJ, r * 0.85, Ln - LF, 14, 1, true).rotateX(-Math.PI / 2), C.white, 0, 0, Ln / 2 - (Ln - LF) / 2);
+    add(g, new THREE.CylinderGeometry(rJ * 0.985, rJ * 0.985, Ln * 0.2, 14, 1, true).rotateX(-Math.PI / 2), C.dark, 0, 0, -Ln / 2 + LF + Ln * 0.1);
+    parts.sleeves.push({ group: sleeve, travel: Ln * 0.2 });
     add(g, new THREE.CylinderGeometry(r * 0.9, r * 0.79, Ln, 14, 1, true).rotateX(-Math.PI / 2), inletMat);
     add(g, new THREE.RingGeometry(r * 0.9, r, 14, 1), C.metal, 0, 0, -Ln / 2).rotation.y = Math.PI;
-    add(g, new THREE.CircleGeometry(r * 0.885, 14), C.fan, 0, 0, -Ln / 2 + r * 0.46).rotation.y = Math.PI;
-    add(g, new THREE.ConeGeometry(r * 0.28, r * 0.5, 10).rotateX(-Math.PI / 2), C.metal, 0, 0, -Ln / 2 + r * 0.25);
+    add(g, new THREE.CircleGeometry(r * 0.885, 14), C.fan, 0, 0, -Ln / 2 + r * 0.5).rotation.y = Math.PI;
+    // fan: spinner and blades turn with the core (N1)
+    const fan = new THREE.Group();
+    fan.position.set(0, 0, -Ln / 2 + r * 0.38);
+    g.add(fan);
+    add(fan, new THREE.ConeGeometry(r * 0.28, r * 0.5, 10).rotateX(-Math.PI / 2), C.metal, 0, 0, -r * 0.13);
+    box(fan, r * 0.05, r * 0.2, 0.02, C.white, 0, r * 0.12, -r * 0.27); // spinner mark (shows the turning)
+    for (let i = 0; i < 12; i++) {
+      const bl = new THREE.Group();
+      bl.rotation.z = (i / 12) * Math.PI * 2;
+      fan.add(bl);
+      box(bl, r * 0.15, r * 0.6, r * 0.04, C.inlet, 0, r * 0.56, 0).rotation.y = 0.5;
+    }
+    parts.fans.push(fan);
     add(g, new THREE.CylinderGeometry(r * 0.6, r * 0.5, r, 12).rotateX(-Math.PI / 2), C.grey, 0, -0.04 * r, Ln / 2 + r * 0.45);
     add(g, new THREE.ConeGeometry(r * 0.35, r * 0.85, 10).rotateX(Math.PI / 2), C.dark, 0, -0.04 * r, Ln / 2 + r * 1.35);
     add(g, new THREE.CylinderGeometry(r * 1.012, r * 0.99, r * 0.42, 14, 1, true).rotateX(-Math.PI / 2), L.band, 0, 0, -Ln / 2 + r * 0.8);
@@ -269,6 +291,7 @@ export function buildAirliner(T, { interior = false } = {}) {
   // ---------------- landing gear ----------------
   parts.gear = [];
   parts.wheels = [];
+  parts.bogies = [];
   const tireMat = mat(C.tire), gearMat = mat(C.gear);
   {
     const N = T.gear.nose;
@@ -277,7 +300,12 @@ export function buildAirliner(T, { interior = false } = {}) {
     root.add(g);
     beam(g, [0, 0, 0], [0, -N.len, 0], N.r * 0.5, N.r * 0.5, gearMat);
     beam(g, [0, -N.len * 0.35, -N.len * 0.42], [0, -N.len * 0.07, 0.07], N.r * 0.2, N.r * 0.2, gearMat);
-    for (const dx of [-N.dx, N.dx]) parts.wheels.push({ name: 'nose', r: N.r, group: wheel(g, N.r, N.w, dx, -N.len, 0, tireMat, gearMat) });
+    // steerable lower part (turns about the strut axis)
+    const ns = new THREE.Group();
+    g.add(ns);
+    box(ns, N.dx * 2 - N.w * 0.6, N.r * 0.25, N.r * 0.5, gearMat, 0, -N.len + N.r * 0.1, 0);
+    parts.noseSteer = ns;
+    for (const dx of [-N.dx, N.dx]) parts.wheels.push({ name: 'nose', r: N.r, group: wheel(ns, N.r, N.w, dx, -N.len, 0, tireMat, gearMat) });
     parts.gear.push({ group: g, retract: (k) => { g.rotation.x = k * 1.55; } });
     for (const s of [-1, 1]) {
       const door = new THREE.Group();
@@ -296,11 +324,18 @@ export function buildAirliner(T, { interior = false } = {}) {
     beam(g, [-s * M.len * 0.75, -M.len * 0.07, 0.3 * M.r], [0, -M.len * 0.48, 0], M.r * 0.17, M.r * 0.17, gearMat);
     const name = M.x < 0 ? 'left' : 'right';
     if (M.bogie === 'quad' || M.bogie === 'six') {
+      // the bogie beam pivots at the strut's lower end: tilted (aft wheels down)
+      // in flight, the aft wheels touch first and it swings flat on the runway
       const rows = M.bogie === 'six' ? [-M.r * 2.3, 0, M.r * 2.3] : [-M.r * 1.15, M.r * 1.15];
-      box(g, M.w * 2.6, M.r * 0.3, M.r * (M.bogie === 'six' ? 5.9 : 3.6), gearMat, 0, -M.len, 0);
+      const bog = new THREE.Group();
+      bog.position.set(0, -M.len, 0);
+      g.add(bog);
+      box(bog, M.w * 2.6, M.r * 0.3, M.r * (M.bogie === 'six' ? 5.9 : 3.6), gearMat, 0, 0, 0);
+      beam(bog, [0, M.r * 0.15, 0], [0, M.len * 0.3, -M.r * 1.2], M.r * 0.12, M.r * 0.12, gearMat); // pitch damper
       for (const dz of rows) for (const dx of [-M.w * 0.85, M.w * 0.85]) {
-        parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, dx, -M.len, dz, tireMat, gearMat, 12) });
+        parts.wheels.push({ name, r: M.r, noComp: true, group: wheel(bog, M.r, M.w, dx, 0, dz, tireMat, gearMat, 12) });
       }
+      parts.bogies.push({ group: bog, name, x: M.x, z: M.z, d: rows[rows.length - 1], tilt: 0.42 });
     } else if (M.bogie === 'single') {
       parts.wheels.push({ name, r: M.r, group: wheel(g, M.r, M.w, 0, -M.len, 0, tireMat, gearMat, 12) });
     } else {
@@ -315,7 +350,7 @@ export function buildAirliner(T, { interior = false } = {}) {
 
   if (interior) buildInterior(root, parts, T, prof, cockpit, tex.lining);
 
-  parts.animate = (fm, c) => {
+  parts.animate = (fm, c, dt = 0.016) => {
     const sf = fm.surf;
     // hinge axes point outboard on both sides: trailing edge down is +x on
     // the right, -x on the left
@@ -329,6 +364,12 @@ export function buildAirliner(T, { interior = false } = {}) {
     }
     for (const e of parts.elevators) e.pivot.rotation.x = -e.side * THREE.MathUtils.clamp(sf.elev, -1, 1) * 0.4;
     for (const r of parts.rudders) r.rotation.x = c.rudder * 0.45;
+    animateGear(parts, fm, c, dt);
+    // fans (N1) and reverser sleeves
+    const n1 = fm.engineRunning ? 0.25 + 0.75 * (fm.spool || 0) : Math.min(0.15, (fm.state.iasKt || 0) / 600);
+    parts.fanAngle = (parts.fanAngle || 0) + n1 * 15 * dt;
+    for (const f of parts.fans) f.rotation.z = parts.fanAngle;
+    for (const sl of parts.sleeves) sl.group.position.z = (fm.revPos || 0) * sl.travel;
     const k = 1 - fm.gearPos; // 0 = down, 1 = up
     for (const gp of parts.gear) {
       gp.group.visible = gp.door ? fm.gearPos > 0.01 : gp.stay || fm.gearPos > 0.03;
@@ -594,4 +635,44 @@ export function airlinerGeometrySpec(T, g) {
     crashPoints: pts,
     engines: eng.map((e) => ({ x: e.x, y: e.y, z: e.z, r: e.r, len: e.len })),
   };
+}
+
+const _f = new THREE.Vector3();
+/**
+ * Bogie tilt and nose wheel steering. A tilted bogie may hang only as far as
+ * the ground lets its aft wheels: with the gear a height h above the runway
+ * the beam can tilt at most asin(h / d) (d = centre to aft axle), so the aft
+ * wheels touch first and the beam swings flat as the strut comes down.
+ * On the ground it lies along the runway, whatever the body pitch.
+ */
+function animateGear(parts, fm, c, dt) {
+  _f.set(0, 0, -1).applyQuaternion(fm.quat);
+  const pitch = Math.asin(Math.max(-1, Math.min(1, _f.y)));
+  for (const b of parts.bogies) {
+    if (!b.wh) {
+      let best = null, bd = Infinity;
+      for (const w of fm.wheels) { if (!w.main) continue; const d = Math.hypot(w.p.x - b.x, w.p.z - b.z); if (d < bd) { bd = d; best = w; } }
+      b.wh = best;
+      b.zp = best ? best.p.z : b.z;
+    }
+    const wh = b.wh;
+    const down = fm.gearPos > 0.98 && wh;
+    // height of this bogie's centre above the ground (the body pitch moves aft gear lower)
+    const gap = down ? (wh.contact ? -wh.compression : wh.gap ?? 5) - (b.z - b.zp) * Math.sin(pitch) : 5;
+    const geomMax = Math.asin(Math.max(-1, Math.min(1, gap / b.d))) - pitch;
+    const free = gap > 0.02 ? b.tilt : -pitch;
+    let t = b.cur ?? b.tilt;
+    t += (free - t) * Math.min(1, dt * (gap > 0.02 ? 1.5 : 12));
+    t = Math.min(t, geomMax, b.tilt);
+    if (gap <= 0.02) t = -pitch;
+    b.cur = t;
+    b.group.rotation.x = t;
+    // strut compression moves the bogie up
+    b.group.position.y = (b.y0 ??= b.group.position.y) + Math.min(Math.max(0, -gap), 0.25);
+  }
+  if (parts.noseSteer) {
+    const nw = fm.wheels.find((w) => w.name === 'nose');
+    const want = nw && nw.contact ? nw.steerAngle || 0 : 0;
+    parts.noseSteer.rotation.y += (want - parts.noseSteer.rotation.y) * Math.min(1, dt * 6);
+  }
 }

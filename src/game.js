@@ -643,6 +643,25 @@ export class Game {
     }
   }
 
+  /** tyre smoke where the main wheels spin up (more on a fast, heavy jet; none on water or grass) */
+  touchSmoke(fm, ev) {
+    const gs = fm.state.gs || 0; // kt
+    if (gs < 25 || !this.damageFx) return;
+    const tw = this._tw || (this._tw = { p: new THREE.Vector3(), f: new THREE.Vector3() });
+    const big = fm.spec.mass > 20000;
+    const kind = this.world.groundAt(fm.pos.x, fm.pos.z, {}).type;
+    if (kind !== 'asphalt') return; // no tyre smoke on grass, terrain or water
+    const n = Math.round(Math.min(1, (gs - 25) / 90) * (big ? 16 : 5) + Math.min(6, -ev.vs * 2));
+    tw.f.set(0, 0, -1).applyQuaternion(fm.quat);
+    const pw = this.player.parts && this.player.parts.wheels;
+    for (const wh of fm.wheels) {
+      if (!wh.main || wh.name !== ev.wheel) continue;
+      tw.p.copy(wh.p).applyQuaternion(fm.quat).add(fm.pos);
+      const r = (pw && pw.find((w) => w.name === wh.name)?.r) || 0.35;
+      this.damageFx.tireSmoke(tw.p, fm.vel, n, Math.max(0.5, r * 1.6), tw.f, big ? r * 2.2 : 0);
+    }
+  }
+
   handleEvents() {
     const fm = this.player.fm;
     for (const ev of fm.events) {
@@ -650,6 +669,7 @@ export class Game {
         const fpm = Math.round(-ev.vs * 196.85);
         const intensity = Math.min(1, Math.max(0, fpm / 700));
         this.audio.touchdown(intensity);
+        this.touchSmoke(fm, ev);
         this.player.shake = Math.max(this.player.shake, intensity * 0.6);
         if (fm._airborneTime > 5) {
           let rating = 'Harte Landung!', col = '#ffb3a8';

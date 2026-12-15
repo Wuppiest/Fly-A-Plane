@@ -27,6 +27,22 @@ export class DamageFx {
 
   groundY(x, z) { return this.world.groundAt(x, z, _g).h; }
 
+  /**
+   * tyre smoke when wheels spin up on touchdown (or skid): pale puffs that
+   * stay roughly where the tyre hit the runway. fwd: aircraft nose direction
+   * (to spread the puffs along a bogie), r: wheel radius.
+   */
+  tireSmoke(where, vel, n, r, fwd = null, spread = 0) {
+    for (let i = 0; i < n; i++) {
+      const it = this.puffs.spawn();
+      it.p.copy(where).add(_d.set(rnd(-0.4, 0.4) * r, rnd(0, 0.4) * r, rnd(-0.4, 0.4) * r));
+      if (fwd && spread) it.p.addScaledVector(fwd, rnd(-spread, spread));
+      it.v.copy(vel).multiplyScalar(rnd(0.02, 0.12)).add(_d.set(rnd(-1, 1), rnd(0.4, 1.6), rnd(-1, 1)));
+      it.size = r * rnd(0.45, 0.85); it.life = rnd(1.2, 2.6); it.kind = 'dust';
+      it.color.set(Math.random() < 0.5 ? '#e4e2de' : '#cfccc6');
+    }
+  }
+
   /** a hit: sparks on hard things, dust on the ground, leaves in trees, spray on water */
   hit(where, e, kind, vel) {
     if (!where) return;

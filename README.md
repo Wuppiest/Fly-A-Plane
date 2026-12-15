@@ -107,6 +107,11 @@ npm run build   # erzeugt dist/game.js
   An den großen Flughäfen führen Fluggastbrücken an die Türen der geparkten Jets; daneben stehen
   Gepäckwagen, Förderband-Lader, Tank- und Cateringwagen und Schlepper. Auf der Vorfeldstraße
   fahren Busse, Gepäckzüge, Tankwagen und Follow-me-Autos.
+- **Fahrwerk und Triebwerke im Detail:** Drehgestelle mit 4 oder 6 Rädern (747, 777, A350, A380) hängen
+  in der Luft schräg; beim Aufsetzen berühren zuerst die hinteren Räder, dann klappt das Gestell flach
+  auf die Piste. Federbeine federn ein, das Bugrad lenkt sichtbar mit, beim Aufsetzen auf Asphalt
+  qualmen die Reifen. Die Fans der Triebwerke drehen sich mit der Drehzahl, bei der Schubumkehr
+  gleiten die hinteren Verkleidungen nach hinten.
 - **Schnee:** In den Alpen liegt oberhalb von etwa 2000 m Schnee auf flachen Hängen. Bei Wetter
   „Schnee“ wird die ganze Landschaft weiß (Bäume und Dächer eingeschlossen), Pisten und Straßen
   bleiben geräumt; nach dem Schneefall taut es langsam wieder.
@@ -122,6 +127,7 @@ npm run build   # erzeugt dist/game.js
 | A / D | Rollen links / rechts |
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
+| Shift halten (am Boden, Leerlauf) | Schubumkehr bei Verkehrsflugzeugen (ab ca. 30 kt; Leertaste fährt sie ein, unter 25 kt automatisch) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
 | G | Fahrwerk ein-/ausfahren (alle Jets, C-130 und Baron; Cessna, Cub und Segler fest) |
 | B (halten) | Radbremse |

@@ -98,6 +98,7 @@ export class FlightModel {
 
   /** place the aircraft; onGround => resting on its wheels at (x,z) */
   reset({ x, z, y, headingDeg, speed = 0, onGround = true, flapIndex = 0, throttle = 0, pitchDeg = 0, gearUp = false }) {
+    this.revPos = 0; this.controls.reverse = false;
     this.speedbrake = false;
     this.spoilers = 0;
     if (this.ap) this.ap.reset();
@@ -236,7 +237,10 @@ export class FlightModel {
     let thrust, qTail, gph = 0;
     if (E.type === 'jet') {
       // turbofan: the core spools up with a lag, the afterburner lights above military power
-      const thr = this.engineRunning ? c.throttle : 0;
+      // thrust reversers: the sleeves slide aft, the engines spool to reverse power
+      const rev = !!(c.reverse && this.state.onGround);
+      this.revPos = (this.revPos || 0) + ((rev ? 1 : 0) - (this.revPos || 0)) * Math.min(1, dt / 1.2);
+      const thr = this.engineRunning ? (this.revPos > 0.9 && rev ? 0.75 : rev ? 0 : c.throttle) : 0;
       const dry = Math.min(thr / E.milAt, 1);
       const abCmd = thr > E.milAt ? (thr - E.milAt) / (1 - E.milAt) : 0;
       this.spool += (dry - this.spool) * Math.min(1, dt / (dry > this.spool ? E.spoolUp : E.spoolDown));
@@ -246,6 +250,7 @@ export class FlightModel {
         thrust = (E.idleThrust + (E.milThrust - E.idleThrust) * this.spool + (E.abThrust - E.milThrust) * this.ab)
           * Math.pow(sigma, 0.75) * (E.machLapse ? Math.max(0.3, 1 + E.machLapse[0] * mach + E.machLapse[1] * mach * mach) : 1 + 0.18 * mach * mach);
         gph = (E.gphIdle + E.gphMil * this.spool + E.gphAb * this.ab) * sigma;
+        if (this.revPos > 0.05) thrust *= 1 - 1.45 * this.revPos; // about 45 % of the thrust pointing forward
       } else {
         this.spool = 0; this.ab = 0;
         this.rpm += (Math.min(V * 0.2, 25) - this.rpm) * Math.min(1, dt / 3);
@@ -606,6 +611,7 @@ export class FlightModel {
       const wx = this.pos.x + _r.x, wy = this.pos.y + _r.y, wz = this.pos.z + _r.z;
       const g = this.world.groundAt(wx, wz, _ground);
       const pen = g.h - wy;
+      wh.gap = -pen;
       wh.wasContact = wh.contact;
       if (pen <= 0) { wh.contact = false; wh.compression = 0; continue; }
       // the hull takes over on water (ditching); floats and arcade mode ride on it
@@ -632,6 +638,7 @@ export class FlightModel {
       if (Fn < 0) Fn = 0;
       // wheel direction on the ground plane
       const steer = wh.steer ? -c.rudder * wh.steer * clamp(1.2 - this.state.gs / 40, wh.steerMin ?? 0.25, 1) : 0;
+      wh.steerAngle = steer;
       _wf.copy(_fwd);
       if (steer) _wf.applyAxisAngle(_up, steer);
       _wf.addScaledVector(n, -_wf.dot(n)).normalize();

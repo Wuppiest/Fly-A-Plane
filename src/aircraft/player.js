@@ -111,8 +111,20 @@ export class PlayerAircraft {
     c.rudder = this.input.rudder;
     // moving the throttle by hand switches the autothrottle off
     if ((input.key('Space') || input.shift()) && fm.ap.athr) fm.ap.setAthr(false, 'Autothrottle AUS – Schub von Hand');
-    if (input.key('Space')) c.throttle = Math.min(1, c.throttle + 0.5 * dt);
-    if (input.shift()) c.throttle = Math.max(0, c.throttle - 0.5 * dt);
+    // thrust reversers (airliners, on the ground): keep Shift held at idle;
+    // Space stows them again before the throttle moves
+    const canRev = fm.spec.groundSpoilers && fm.spec.engine.type === 'jet' && fm.state.onGround;
+    if (!canRev) c.reverse = false;
+    if (input.key('Space')) {
+      if (c.reverse) c.reverse = false;
+      else c.throttle = Math.min(1, c.throttle + 0.5 * dt);
+    }
+    if (input.shift()) {
+      if (c.throttle <= 0 && canRev) { this._revHold = (this._revHold || 0) + dt; if (this._revHold > 0.4 && !c.reverse && (fm.state.gs || 0) > 30) { c.reverse = true; fm.events.push({ type: 'ap', text: 'Schubumkehr', color: '#ffe38a' }); } }
+      c.throttle = Math.max(0, c.throttle - 0.5 * dt);
+    } else this._revHold = 0;
+    // stow automatically when slow, so the aircraft never rolls backwards
+    if (c.reverse && (fm.state.gs || 0) < 25) { c.reverse = false; fm.events.push({ type: 'ap', text: 'Schubumkehr eingefahren', color: '#9ff0b5' }); }
     if (input.key('ArrowUp')) c.trim = Math.max(-0.5, c.trim - 0.18 * dt);
     if (input.key('ArrowDown')) c.trim = Math.min(0.5, c.trim + 0.18 * dt);
     c.brake = input.key('KeyB') ? 1 : 0;
@@ -159,7 +171,7 @@ export class PlayerAircraft {
         if (w.y0 === undefined) w.y0 = w.group.position.y;
         if (!wh.contact) wh.spin *= Math.max(0, 1 - dt * 0.6); // free wheel slowly stops
         w.group.rotation.x -= (wh.spin / w.r) * dt;
-        w.group.position.y = w.y0 + Math.min(wh.compression || 0, 0.18);
+        if (!w.noComp) w.group.position.y = w.y0 + Math.min(wh.compression || 0, 0.18);
       }
     }
     this.updateLights(dt);
