@@ -180,7 +180,9 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
 
 - KI-Flugzeuge an den Flughäfen in der Nähe (bis zu drei): Verkehrsflugzeuge in Airline-Farben und Kleinflugzeuge
   landen, rollen zum Vorfeld und parken; andere rollen zum Rollhalt, warten auf die Freigabe und starten.
-  Dazu Überflüge in Reiseflughöhe.
+- **Luftverkehr:** Verkehrsflugzeuge überqueren die Gegend in Reiseflughöhe (mit Kondensstreifen) oder tiefer im
+  Steig- bzw. Sinkflug; Kleinflugzeuge fliegen in 300–1100 m über Grund um den Spieler herum (folgen dem Gelände);
+  an kleinen und mittleren Plätzen fliegen Kleinflugzeuge Platzrunden mit Aufsetzen und Durchstarten.
 - Der Turm gibt die Piste immer nur einem Flugzeug frei. Steht der Spieler auf der Piste, warten Abflüge und
   Anflüge starten durch.
 - Funksprüche erscheinen auf dem Tablet (blaues Band „FUNK“) und bei eingeschalteter UI oben rechts; in den

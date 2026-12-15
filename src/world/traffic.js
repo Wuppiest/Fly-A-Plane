@@ -208,7 +208,8 @@ export class Traffic {
     if (max < 1500) { this.remove(a); return null; }
     a.final = Math.min(dist ?? a.T.final, max);
     // keep a gap to the other arrivals (runway occupancy ~ 1 minute)
-    const gap = a.kind === 'jet' ? 8000 : 3000;
+    const waiting = this.list.some((o) => o.ap === info.ap && o.phase === 'holding');
+    const gap = (a.kind === 'jet' ? 8000 : 3000) * (waiting ? 1.4 : 1);
     const uTd = -info.L / 2 + a.T.td;
     if (this.list.some((o) => o !== a && o.ap === info.ap && o.phase === 'final' && Math.abs((uTd - o.u) - a.final) < gap)) { this.remove(a); return null; }
     a.u = -info.L / 2 + a.T.td - a.final; // along-runway coordinate (in landing direction)
@@ -234,21 +235,85 @@ export class Traffic {
     return a;
   }
 
-  spawnOverflight(player) {
+  /** an airliner crossing the area: high with contrails, or lower climbing / descending */
+  spawnOverflight(player, near = false) {
     const ang = Math.random() * Math.PI * 2;
-    const R = 26000;
+    const R = near ? rnd(6000, 14000) : 24000;
     const airline = pick(AIRLINES);
     const a = {
       kind: 'jet', T: TYPES.jet, cs: `${airline.name} ${Math.ceil(Math.random() * 9)}${pick(LETTERS)}${pick(LETTERS)}`, role: 'over', phase: 'cruise',
       model: this.makeModel('jet', airline), pos: new THREE.Vector3(player.x + Math.sin(ang) * R, 0, player.z - Math.cos(ang) * R),
-      hdg: 0, pitch: 0, roll: 0, v: rnd(190, 235), gamma: 0, gearDown: false, said: {}, ground: false,
+      hdg: 0, pitch: 0, roll: 0, v: 0, gamma: 0, gearDown: false, said: {}, ground: false,
     };
     // aim somewhere near the player
-    const tx = player.x + rnd(-9000, 9000), tz = player.z + rnd(-9000, 9000);
+    const tx = player.x + rnd(-7000, 7000), tz = player.z + rnd(-7000, 7000);
     a.hdg = Math.atan2(tx - a.pos.x, -(tz - a.pos.z));
-    a.pos.y = Math.max(this.world.terrain.heightAt(a.pos.x, a.pos.z) + 1500, rnd(2400, 7500));
+    if (near) a.hdg += Math.PI * (Math.random() < 0.5 ? 0 : 1) + rnd(-0.6, 0.6); // already passing by
+    const ground = this.world.terrain.heightAt(a.pos.x, a.pos.z);
+    const r = Math.random();
+    if (r < 0.5) { a.pos.y = rnd(8500, 11500); a.v = rnd(220, 245); a.gamma = 0; } // cruise
+    else if (r < 0.8) { a.pos.y = rnd(3000, 7000); a.v = rnd(150, 200); a.gamma = rnd(-2.5, 3) * D; } // climb / descent
+    else { a.pos.y = rnd(1500, 3000); a.v = rnd(120, 150); a.gamma = rnd(-2, 2.5) * D; } // low, near the airports
+    a.pos.y = Math.max(a.pos.y, ground + 900);
+    this.addContrail(a);
     this.list.push(a);
     return a;
+  }
+
+  /** white trails behind the engines (only shown up high) */
+  addContrail(a) {
+    const k = a.model.userData.scale || 1;
+    const geo = new THREE.CylinderGeometry(7, 0.9, 1400, 6, 1, true).rotateX(Math.PI / 2).translate(0, 0, 700 + 14);
+    const mat = this.contrailMat || (this.contrailMat = new THREE.MeshLambertMaterial({ color: '#f4f7fa', emissive: '#c9d3dd', side: THREE.DoubleSide }));
+    const g = new THREE.Group();
+    for (const x of [-5.6 * k, 5.6 * k]) { const m = new THREE.Mesh(geo, mat); m.position.set(x, 0.9 * k, 0); g.add(m); }
+    g.visible = false;
+    a.model.add(g);
+    a.contrail = g;
+  }
+
+  /** a light aircraft flying around near the player (sightseeing, training) */
+  spawnVfr(player) {
+    const ang = Math.random() * Math.PI * 2;
+    const R = rnd(3500, 9000);
+    const a = {
+      kind: 'ga', T: TYPES.ga, cs: `D-E${pick(LETTERS)}${pick(LETTERS)}${pick(LETTERS)}`, role: 'vfr', phase: 'wander',
+      model: this.makeModel('ga', {}), pos: new THREE.Vector3(player.x + Math.sin(ang) * R, 0, player.z - Math.cos(ang) * R),
+      hdg: Math.random() * Math.PI * 2, pitch: 0, roll: 0, v: rnd(42, 58), gamma: 0, gearDown: true, said: {}, ground: false,
+      agl: rnd(300, 1100), wp: null,
+    };
+    a.pos.y = this.world.terrain.heightAt(a.pos.x, a.pos.z) + a.agl;
+    this.list.push(a);
+    return a;
+  }
+
+  /** light aircraft flying circuits (touch-and-go) at a small / medium field */
+  spawnCircuit(info) {
+    if (!this.canUse(info.ap, 'ga') || info.finalMax.ga < 1500) return null;
+    const a = this.newAircraft(info, 'circ');
+    if (!a) return null;
+    if (a.kind !== 'ga') { this.remove(a); return null; }
+    a.phase = 'circuit';
+    a.ground = false;
+    a.v = 40;
+    a.leg = Math.floor(Math.random() * 3); // start somewhere in the pattern
+    const wp = this.circuitPoints(info)[a.leg];
+    a.pos.copy(wp);
+    a.hdg = info.hdg + Math.PI;
+    return a;
+  }
+
+  /** the pattern in world space: upwind, crosswind, downwind, base, final (left or right of the runway) */
+  circuitPoints(I) {
+    if (I.circ) return I.circ;
+    const { L, dir, sd } = I;
+    const side = -sd; // pattern on the side away from the apron
+    const h = I.thr.y;
+    const P = (s, t, y, min = 150) => { const v = I.ap.toWorld(dir * s, side * t * dir, new THREE.Vector3()); v.y = Math.max(h + y, this.world.terrain.heightAt(v.x, v.z) + min); return v; };
+    // the last point is where the final approach (glide path) takes over
+    const uF = TYPES.ga.td - Math.min(1500, I.finalMax.ga);
+    I.circ = [P(L / 2 + 900, 0, 230), P(L / 2 + 1300, 1100, 300), P(-L / 2 - 1300, 1100, 300), P(-L / 2 + uF - 250, 350, 160), P(-L / 2 + uF, 0, (TYPES.ga.td - uF) * TAN3 + 0.3, 30)];
+    return I.circ;
   }
 
   remove(a) {
@@ -451,13 +516,25 @@ export class Traffic {
         if (mine.length < cap && mine.filter((a) => a.role === 'dep' && a.ground).length < 2) this.spawnDeparture(st.info);
       }
     }
-    // en-route traffic overhead
+    // traffic in the air: airliners en route, light aircraft around the player, circuits
     const over = this.list.filter((a) => a.role === 'over').length;
-    if (this.density && over < Math.round(2 * this.density) && Math.random() < dt / 25) this.spawnOverflight(p);
+    if (this.density && over < Math.round(5 * this.density)) {
+      if (!this._airSeeded) { this._airSeeded = true; for (let i = 0; i < Math.round(3 * this.density); i++) this.spawnOverflight(p, true); }
+      else if (Math.random() < dt / 12) this.spawnOverflight(p);
+    }
+    const vfr = this.list.filter((a) => a.role === 'vfr').length;
+    if (this.density && vfr < Math.round(3 * this.density) && Math.random() < dt / 8) this.spawnVfr(p);
+    for (const { ap } of near) {
+      const st = this.active.get(ap.id);
+      if (!st || !this.density || !(ap.size === 'small' || ap.size === 'medium')) continue;
+      const circ = this.list.filter((a) => a.ap === ap && a.role === 'circ').length;
+      if (circ < (ap.size === 'small' ? 2 : 1) && Math.random() < dt / 20) this.spawnCircuit(st.info);
+    }
     // despawn what is far away or done
     for (const a of [...this.list]) {
       const d = Math.hypot(a.pos.x - p.x, a.pos.z - p.z);
       if (a.role === 'over' && d > 30000) this.remove(a);
+      else if (a.role === 'vfr') { if (d > 16000) this.remove(a); }
       else if (a.role !== 'over' && !this.active.has(a.ap.id)) this.remove(a);
       else if ((a.phase === 'gone' || a.phase === 'away') && d > 12000) this.remove(a);
       else if (a.phase === 'parked' && a.t > 240 && d > 500) this.remove(a);
@@ -472,7 +549,61 @@ export class Traffic {
       case 'cruise': {
         a.pos.x += Math.sin(a.hdg) * a.v * dt;
         a.pos.z -= Math.cos(a.hdg) * a.v * dt;
-        a.pitch = 1.5 * D; a.roll = 0;
+        // level off at a sensible altitude, climb over mountains ahead
+        const T = this.world.terrain;
+        const hi = Math.max(T.heightAt(a.pos.x, a.pos.z), T.heightAt(a.pos.x + Math.sin(a.hdg) * 4000, a.pos.z - Math.cos(a.hdg) * 4000));
+        if ((a.gamma > 0 && a.pos.y > 10500) || (a.gamma < 0 && a.pos.y < hi + 900)) a.gamma *= Math.max(0, 1 - dt);
+        if (a.pos.y < hi + 800) a.gamma = Math.max(a.gamma, 4 * D);
+        a.pos.y += a.v * Math.sin(a.gamma) * dt;
+        a.pitch = 1.5 * D + a.gamma; a.roll = 0;
+        if (a.contrail) a.contrail.visible = a.pos.y > 7800;
+        return;
+      }
+      case 'wander': {
+        // fly to random points around the player, following the terrain
+        const P = player.pos;
+        if (!a.wp || Math.hypot(a.wp.x - a.pos.x, a.wp.z - a.pos.z) < 400) {
+          const ang = Math.random() * Math.PI * 2, r = rnd(1500, 8000);
+          a.wp = { x: P.x + Math.sin(ang) * r, z: P.z - Math.cos(ang) * r };
+          if (Math.random() < 0.3) a.agl = rnd(300, 1100);
+        }
+        this.flyTo(a, dt, a.wp.x, a.wp.z, null, 5 * D);
+        const TR = this.world.terrain;
+        let gy = TR.heightAt(a.pos.x, a.pos.z);
+        for (const look of [400, 900, 1600]) gy = Math.max(gy, TR.heightAt(a.pos.x + Math.sin(a.hdg) * look, a.pos.z - Math.cos(a.hdg) * look));
+        const yT = gy + a.agl;
+        const vs = Math.max(-3.5, Math.min(9, (yT - a.pos.y) * 0.06));
+        a.pos.y += vs * dt;
+        a.pos.y = Math.max(a.pos.y, TR.heightAt(a.pos.x, a.pos.z) + 120); // never into a mountain
+        a.pitch = Math.atan2(vs, a.v) + 2 * D;
+        return;
+      }
+      case 'circuit': {
+        const C = this.circuitPoints(I);
+        const wp = C[a.leg];
+        const dist = Math.hypot(wp.x - a.pos.x, wp.z - a.pos.z);
+        this.flyTo(a, dt, wp.x, wp.z, wp.y, 7 * D);
+        if (a.leg === 4) {
+          // final: ask for touch-and-go, land on the runway or go around
+          if (!a.said.tg) {
+            a.said.tg = 1;
+            if (st && !st.busy && !this.playerOnRunway(I, player)) { st.busy = a; a.cleared = true; this.say(a, 'touchgo'); } else { a.cleared = false; this.say(a, 'lowpass'); }
+          }
+        }
+        if (dist < (a.leg === 4 ? 60 : 250)) {
+          if (a.leg === 4) {
+            a.said.tg = 0;
+            if (a.cleared) {
+              // join the normal arrival logic for the last part, then take off again
+              a.phase = 'final'; a.role = 'arr'; a.touchGo = true; a.v = a.T.vApp;
+              a.u = -I.L / 2 + a.T.td - Math.min(1500, I.finalMax.ga);
+              a.cleared = true;
+              return;
+            }
+            // low pass along the runway
+            a.leg = 0;
+          } else a.leg++;
+        }
         return;
       }
       // ---------------- arrival
@@ -515,6 +646,11 @@ export class Traffic {
         I.ap.toWorld(I.dir * a.u, 0, a.pos);
         a.pos.y = this.world.groundAt(a.pos.x, a.pos.z, _g).h;
         a.pitch = Math.max(0, a.pitch - 2.5 * D * dt);
+        if (a.touchGo && a.v < a.T.vR * 0.8) {
+          // touch-and-go: full power, off again, back into the pattern
+          a.phase = 'roll'; a.role = 'circ'; a.touchGo = false; a.pitch = 0;
+          return;
+        }
         if (a.v <= a.T.vTaxi * 1.8 + 0.01) {
           const pts = this.taxiInPath(a, a.u);
           this.setPath(a, pts);
@@ -561,7 +697,7 @@ export class Traffic {
       }
       case 'holding': {
         // wait for a free runway and no arrival close in
-        const arrClose = this.list.some((o) => o.ap === a.ap && o.phase === 'final' && (-I.L / 2 + o.T.td - o.u) < (a.kind === 'jet' ? 5500 : 3500));
+        const arrClose = this.list.some((o) => o.ap === a.ap && o.phase === 'final' && (-I.L / 2 + o.T.td - o.u) < (a.kind === 'jet' ? 4000 : 2500));
         const free = st && (!st.busy || st.busy === a) && !arrClose && !this.playerOnRunway(I, player);
         if (free && a.t > 4) {
           st.busy = a;
@@ -595,7 +731,11 @@ export class Traffic {
         I.ap.toWorld(I.dir * a.u, 0, a.pos);
         a.pos.y = this.world.groundAt(a.pos.x, a.pos.z, _g).h;
         if (a.v > a.T.vR) a.pitch = Math.min(8 * D, a.pitch + 3 * D * dt);
-        if (a.pitch > 6 * D) { a.phase = 'climb'; a.ground = false; a.gamma = 0; a.climbT = 0; a.exitHdg = I.hdg + rnd(-70, 70) * D; }
+        if (a.pitch > 6 * D) {
+          a.ground = false;
+          if (a.role === 'circ') { a.phase = 'circuit'; a.leg = 0; if (st && st.busy === a) st.busy = null; a.pitch = 4 * D; return; }
+          a.phase = 'climb'; a.gamma = 0; a.climbT = 0; a.exitHdg = I.hdg + rnd(-70, 70) * D;
+        }
         return;
       }
       case 'climb': {
@@ -629,6 +769,22 @@ export class Traffic {
         return;
       }
       default:
+    }
+  }
+
+  /** steer toward (x, z) with a turn rate, bank into the turn, climb / descend toward y */
+  flyTo(a, dt, x, z, y, rate) {
+    const hT = Math.atan2(x - a.pos.x, -(z - a.pos.z));
+    const off = wrap(hT - a.hdg);
+    a.hdg += Math.max(-rate * dt, Math.min(rate * dt, off));
+    a.roll += Math.max(-0.5 * dt, Math.min(0.5 * dt, Math.max(-0.45, Math.min(0.45, off * 1.2)) - a.roll));
+    a.pos.x += Math.sin(a.hdg) * a.v * dt;
+    a.pos.z -= Math.cos(a.hdg) * a.v * dt;
+    if (y !== null && y !== undefined) {
+      const d = Math.max(200, Math.hypot(x - a.pos.x, z - a.pos.z));
+      const vs = Math.max(-4, Math.min(4, ((y - a.pos.y) / d) * a.v));
+      a.pos.y += vs * dt;
+      a.pitch = Math.atan2(vs, a.v) + 2 * D;
     }
   }
 
@@ -710,6 +866,8 @@ export class Traffic {
       holdPlayer: [['Turm', `${cs}, vor ${rw} warten, die Piste ist belegt.`]],
       takeoff: [['Turm', `${cs}, ${wind}, ${rw}, Start frei.`], [cs, `Start frei ${rw}, ${cs}.`]],
       contact: [['Turm', `${cs}, rufen Sie Langen Radar auf 120,8. Tschüss!`], [cs, `120,8, ${cs}, tschüss.`]],
+      touchgo: [[cs, `${twr}, ${cs}, Endanflug ${rw}, Aufsetzen und Durchstarten.`], ['Turm', `${cs}, ${rw}, Aufsetzen und Durchstarten frei.`]],
+      lowpass: [['Turm', `${cs}, Piste belegt, Überflug in 500 Fuß, Platzrunde fortsetzen.`]],
       goaroundContact: [['Turm', `${cs}, Platzrunde, melden Sie sich wieder im Gegenanflug.`]],
     }[what] || [];
     for (const [who, text] of lines) this.radioQ.push({ who, text, t: this.t });
