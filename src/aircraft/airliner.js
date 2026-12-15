@@ -106,15 +106,16 @@ export function buildAirliner(T, { interior = false } = {}) {
     for (const [s0, s1] of [[sIn + (sK - sIn) * 0.25, sK - gap * 3], [sK + gap * 3, sK + (sOut - sK) * 0.85]]) {
       const a = wAt(s0), b = wAt(s1);
       const ca = (a.te - a.le) * 0.16, cb = (b.te - b.le) * 0.16;
+      // closed thin wedge (not a single-sided panel), so a raised spoiler is
+      // visible from behind and below as well; its underside is darker
+      const ta = Math.max(0.035, a.t * 0.06), tb = Math.max(0.03, b.t * 0.06);
       const ya = a.t * 0.18 + 0.005, yb = b.t * 0.18 + 0.005;
-      const pa = map(s0, a.te - cs(s0) - ca, ya), pb = map(s1, b.te - cs(s1) - cb, yb);
-      const q = [pa, pb, map(s1, b.te - cs(s1) - 0.04, yb * 0.6), map(s0, a.te - cs(s0) - 0.04, ya * 0.6)];
-      const P = [q[0], q[1], q[2], q[0], q[2], q[3]];
-      const ordered = side > 0 ? [P[0], P[2], P[1], P[3], P[5], P[4]] : P;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(ordered.flat(), 3));
-      g.computeVertexNormals();
-      parts.spoilers.push({ pivot: hinged(root, paintByNormal(g, () => C.white), vcMat, pa, pb), side });
+      const yoff = (s) => ya + (yb - ya) * (s - s0) / (s1 - s0);
+      const mapS = (s, cz, nn) => map(s, cz, nn + yoff(s));
+      const ra = { s: s0, le: a.te - cs(s0) - ca, te: a.te - cs(s0) - 0.04, t: ta };
+      const rb = { s: s1, le: b.te - cs(s1) - cb, te: b.te - cs(s1) - 0.04, t: tb };
+      const g = paintByNormal(surface(mapS, ra, rb, PROFILE_WEDGE), (n) => (n.y > 0.2 ? C.white : '#9aa1a8'));
+      parts.spoilers.push({ pivot: hinged(root, g, vcMat, mapS(s0, ra.le, 0), mapS(s1, rb.le, 0)), side });
     }
     // winglet / sharklet
     if (W.winglet) {
