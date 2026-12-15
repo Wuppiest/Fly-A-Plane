@@ -10,6 +10,7 @@ const ICONS = {
   weather: '<circle cx="9" cy="9" r="3.5"/><path d="M9 2v1.6M9 14.4V16M2 9h1.6M14.4 9H16M4 4l1.1 1.1M12.9 12.9L14 14M4 14l1.1-1.1M12.9 5.1L14 4"/><path d="M10 19h8a3.5 3.5 0 0 0-1-6.9 4.5 4.5 0 0 0-8.4 1.4A2.8 2.8 0 0 0 10 19z"/>',
   time: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
   ap: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="5"/><path d="M12 9.5v2.5h2.5"/>',
+  respawn: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/><path d="M12 8.5v4l2.5 1.5"/>',
   ui: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6 9h3M6 12h2M15 9h3M16 12h2M9 16h6"/>',
   plane: '<path d="M21 15.5v-1.8l-7.5-4.6V4.3a1.5 1.5 0 0 0-3 0v4.8L3 13.7v1.8l7.5-2.2v4.6l-2 1.4V21l3.5-1 3.5 1v-1.7l-2-1.4v-4.6z"/>',
 };
@@ -40,6 +41,7 @@ export class Toolbar {
     this.el.innerHTML = `
       <div class="tb-bar">
         ${tabs.map(([k, l]) => `<button class="tb-btn" data-p="${k}">${svg(ICONS[k])}<span>${l}</span></button>`).join('')}
+        <button class="tb-btn" data-p="respawn">${svg(ICONS.respawn)}<span>Respawn</span></button>
         <div class="tb-sep"></div>
         <button class="tb-btn tb-ui" title="Bildschirm-Anzeigen an/aus">${svg(ICONS.ui)}<span data-k="uilabel">UI aus</span></button>
         <div class="tb-sep"></div>
@@ -49,7 +51,8 @@ export class Toolbar {
       <div class="tb-win" data-w="weather">${this.weatherHtml()}</div>
       <div class="tb-win" data-w="time">${this.timeHtml()}</div>
       <div class="tb-win" data-w="ap">${this.apHtml()}</div>
-      <div class="tb-win" data-w="plane"></div>`;
+      <div class="tb-win" data-w="plane"></div>
+      <div class="tb-win" data-w="respawn"></div>`;
     document.body.appendChild(this.el);
     this.k = {};
     this.el.querySelectorAll('[data-k]').forEach((e) => { this.k[e.dataset.k] = e; });
@@ -91,6 +94,7 @@ export class Toolbar {
     this.el.querySelectorAll('.tb-win').forEach((w) => w.classList.toggle('show', w.dataset.w === p));
     this.game.mapView.toggle(p === 'map' && this.open);
     if (p === 'plane') this.buildPlane();
+    if (p === 'respawn') this.buildRespawn();
     if (p === 'ap') this.fillAirports();
     this.refresh(true);
   }
@@ -278,6 +282,33 @@ export class Toolbar {
     const inf = w.querySelector('[data-a="info"]');
     if (inf.innerHTML !== info) inf.innerHTML = info;
     if (full) this.fillAirports();
+  }
+
+  // ------------------------------------------------------------ respawn
+  buildRespawn() {
+    const w = this.el.querySelector('[data-w="respawn"]'), g = this.game, fm = this.fm;
+    const cfg = g.flightCfg || {};
+    const home = g.world.airportById(cfg.airport);
+    const near = g.world.nearestAirport(fm.pos.x, fm.pos.z).airport;
+    const starts = [['runway', 'Startbahn'], ['apron', 'Vorfeld'], ['air', 'In der Luft'], ['final', 'Endanflug']];
+    const block = (ap, title) => `<h5>${title}: ${ap.name} (${ap.id})</h5>
+      <div class="tb-grid rs">${starts.map(([k, l]) => `<button data-ap="${ap.id}" data-st="${k}">${l}</button>`).join('')}</div>`;
+    const label = (starts.find((s) => s[0] === cfg.start) || starts[0])[1];
+    w.innerHTML = `<h4>Respawn</h4>
+      <button class="tb-repair" data-again>Neu starten wie zuvor · ${home ? home.id : ''} · ${label}</button>
+      ${cfg.lesson ? '<div class="ap-hint">Im Tutorial startet die Lektion neu.</div>' : block(near, 'Nächster Flughafen')}
+      ${!cfg.lesson && home && home !== near ? block(home, 'Startflughafen') : ''}
+      <div class="ap-hint">Wetter und Uhrzeit bleiben, das Flugzeug ist repariert und vollgetankt.</div>`;
+    w.querySelector('[data-again]').addEventListener('click', () => this.respawn(cfg.airport, cfg.start));
+    w.querySelectorAll('[data-st]').forEach((b) => b.addEventListener('click', () => this.respawn(b.dataset.ap, b.dataset.st)));
+  }
+
+  respawn(airport, start) {
+    const g = this.game;
+    if (!g.flightCfg) return;
+    g.audio.click();
+    g.ui.hideOverlays();
+    g.startFlight({ ...g.flightCfg, airport, start }, true);
   }
 
   // ------------------------------------------------------------ aircraft

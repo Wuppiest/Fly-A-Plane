@@ -154,6 +154,8 @@ Oben erscheint eine Leiste wie in modernen Flugsimulatoren; die Maus ist dann fr
   APPR (automatische Landung auf der gewählten Piste); vertikal Höhe halten oder Steigrate.
   Jede Eingabe mit W/S/A/D trennt den Autopiloten, Leertaste/Shift den Autoschub.
   Fahrwerk und Klappen setzt man selbst – der Autopilot erinnert daran.
+- **Respawn:** neu starten wie zuvor oder am nächsten Flughafen bzw. am Startflughafen (Startbahn, Vorfeld,
+  In der Luft, Endanflug); Wetter und Uhrzeit bleiben.
 - **UI:** Bildschirm-Anzeigen an/aus (grün = an), wird gespeichert.
 - **Flugzeug:** Klappen, Fahrwerk, Spoiler, Parkbremse, Landelicht, Ansicht, Flughilfe, Manövermodus, Volltanken,
   Schadensliste und **Reparieren** (nur am Boden im Stand).
