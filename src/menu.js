@@ -186,8 +186,13 @@ export class Menu {
 
   onFlightStarted() { this.hideOverlays(); $('#menu').classList.add('hidden'); }
   onPause() { this.returnTo = 'main'; $('#pause').classList.remove('hidden'); }
-  onCrash(reason) {
+  onCrash(reason, title = 'Absturz!', lines = []) {
+    $('#crash h2').textContent = title;
     $('#crash-reason').textContent = reason || 'Das Flugzeug ist abgestürzt.';
+    const list = $('#crash-damage');
+    list.innerHTML = '';
+    for (const l of lines.slice(0, 8)) { const li = document.createElement('li'); li.textContent = l; list.appendChild(li); }
+    list.classList.toggle('hidden', !lines.length);
     // no full fade: the wreck keeps burning behind the crash card
     setTimeout(() => $('#crash').classList.remove('hidden'), 200);
   }

@@ -15,7 +15,7 @@ const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 const SMOKE_LIGHT = new THREE.Color('#77736e');
 const CHAR = new THREE.Color('#1c1a19');
 
-const FIRE_STOPS = [
+export const FIRE_STOPS = [
   [0.0, new THREE.Color('#fffbe0')],
   [0.12, new THREE.Color('#ffd34a')],
   [0.35, new THREE.Color('#ff8a1e')],
@@ -23,13 +23,13 @@ const FIRE_STOPS = [
   [0.8, new THREE.Color('#5a2a1e')],
   [1.0, new THREE.Color('#2e2a28')],
 ];
-const FLAME_STOPS = [
+export const FLAME_STOPS = [
   [0.0, new THREE.Color('#fff1a0')],
   [0.3, new THREE.Color('#ffb02e')],
   [0.7, new THREE.Color('#f0561c')],
   [1.0, new THREE.Color('#a8301a')],
 ];
-function ramp(stops, k, out) {
+export function ramp(stops, k, out) {
   for (let i = 1; i < stops.length; i++) {
     if (k <= stops[i][0]) {
       const [k0, c0] = stops[i - 1];
@@ -45,7 +45,7 @@ function randDir(out) {
   return out.set(r * Math.cos(a), u, r * Math.sin(a));
 }
 
-class Pool {
+export class Pool {
   constructor(parent, geo, mat, max) {
     this.mesh = new THREE.InstancedMesh(geo, mat, max);
     this.mesh.frustumCulled = false;

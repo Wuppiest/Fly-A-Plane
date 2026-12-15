@@ -508,5 +508,6 @@ export function airlinerGeometrySpec(T, g) {
       ],
     },
     crashPoints: pts,
+    engines: eng.map((e) => ({ x: e.x, y: e.y, z: e.z, r: e.r, len: e.len })),
   };
 }

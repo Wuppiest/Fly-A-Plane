@@ -46,7 +46,7 @@ export const CESSNA_172 = {
   crashPoints: [
     { pos: [-5.45, 0.98, 0.3], label: 'Linke Flügelspitze hat den Boden berührt' },
     { pos: [5.45, 0.98, 0.3], label: 'Rechte Flügelspitze hat den Boden berührt' },
-    { pos: [0, -1.1, -2.3], label: 'Propeller hat den Boden berührt' },
+    { pos: [0, -0.97, -2.3], label: 'Propeller hat den Boden berührt' },
     { pos: [0, -0.62, -1.1], label: 'Bauchlandung' },
     { pos: [0, -0.62, 0.9], label: 'Bauchlandung' },
     { pos: [0, 0.05, 4.9], label: 'Heck aufgesetzt', skid: true },

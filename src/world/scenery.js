@@ -7,6 +7,7 @@ import { Merger, lambert, paint } from '../util/geo.js';
 import { mulberry32 } from '../util/noise.js';
 import { HALF, CELL } from './dims.js';
 import { CHUNK_CELLS } from './terrainChunks.js';
+import { ObstacleLayer, recordMerger } from './obstacles.js';
 
 const CH = CHUNK_CELLS * CELL; // 8 km
 const TREE_R = 7500; // trees and houses around the camera
@@ -182,6 +183,8 @@ export class Scenery {
     this.group.remove(c.group);
     c.group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
     if (c.rotors) this.rotors.delete(c.rotors);
+    if (c.obstacles && this.world.obstacles) this.world.obstacles.removeLayer(c.obstacles);
+    c.obstacles = null;
     c.group = null;
   }
 
@@ -396,7 +399,7 @@ export class Scenery {
     const one = (geo, list, fill, shadow, parent) => {
       if (!list.length) return null;
       const im = new THREE.InstancedMesh(geo, this.mat, list.length);
-      list.forEach((e, k) => { fill(e, k); im.setMatrixAt(k, m4.compose(p, q, sv)); im.setColorAt(k, col); });
+      list.forEach((e, k) => { fill(e, k); im.setMatrixAt(k, m4.compose(p, q, sv)); im.setColorAt(k, col); e.im = im; e.k = k; });
       im.computeBoundingSphere();
       im.castShadow = shadow;
       parent.add(im);
@@ -443,7 +446,82 @@ export class Scenery {
     }
     this.group.add(g);
     cell.group = g;
+    cell.obstacles = this.obstacleLayerFor(cell, L);
+    if (this.world.obstacles) this.world.obstacles.addLayer(cell.obstacles);
     return g;
+  }
+
+  /** collision primitives for one chunk (see obstacles.js) */
+  obstacleLayerFor(cell, L) {
+    const OL = new ObstacleLayer(`cell-${cell.i}-${cell.j}`);
+    const rot = (a, ox, oz) => [ox * Math.cos(a) + oz * Math.sin(a), -ox * Math.sin(a) + oz * Math.cos(a)];
+    const boxAt = (x, z, a, ox, oz, hx, hz, y0, y1, kind, hard = 1) => {
+      const [dx, dz] = rot(a, ox, oz);
+      OL.add({ type: 'box', x: x + dx, z: z + dz, y0, y1, hx, hz, c: Math.cos(a), s: Math.sin(a), hard, kind });
+    };
+    for (const kindList of [L.pine, L.round]) {
+      const pine = kindList === L.pine;
+      for (const e of kindList) {
+        const [x, h, z, sc, r] = e;
+        const base = h - 0.6, wsc = sc * (0.85 + r * 0.3);
+        const tree = { e, x, y: base, z, sc, r, fell: 0 };
+        if (pine) OL.add({ type: 'cone', x, z, y0: base + 0.2 * sc, y1: base + sc, r: 0.42 * wsc, soft: true, hard: 0.16, kind: 'Baum', tree });
+        else OL.add({ type: 'sphere', x, y: base + 0.62 * sc, z, r: 0.36 * wsc, soft: true, hard: 0.16, kind: 'Baum', tree });
+        OL.add({ type: 'cyl', x, z, y0: base, y1: base + 0.75 * sc, r: 0.35, hard: 0.55, kind: 'Baumstamm', tree });
+      }
+    }
+    for (const [x, h, z, sc, r] of L.house) {
+      const a = r * Math.PI * 2;
+      boxAt(x, z, a, 0, 0, sc * 0.54, sc * 0.7, h - 0.8, h - 0.8 + sc * (0.9 + (r * 7) % 0.4) * 1.25, 'Haus');
+    }
+    for (const [x, h, z, w, hh, d, a] of L.block) boxAt(x, z, a, 0, 0, w / 2, d / 2, h, h + hh + 0.2, 'Gebäude');
+    for (const [x, h, z, w, hh, d, a] of L.tall) boxAt(x, z, a, 0, 0, w / 2, d / 2, h, h + hh + 6, 'Hochhaus');
+    for (const [x, h, z, a] of L.church) {
+      boxAt(x, z, a, 0, 3, 5.9, 12.5, h - 1.2, h - 1.2 + 15.5, 'Kirche');
+      boxAt(x, z, a, 0, -11.5, 3.5, 3.5, h - 1.2, h - 1.2 + 31, 'Kirchturm');
+      const [dx, dz] = rot(a, 0, -11.5);
+      OL.add({ type: 'cone', x: x + dx, z: z + dz, y0: h - 1.2 + 24, y1: h - 1.2 + 42, r: 5.2, hard: 1, kind: 'Kirchturm' });
+    }
+    for (const [x, h, z, a] of L.farm) {
+      boxAt(x, z, a, -10, 0, 4.9, 6.4, h - 1.2, h - 1.2 + 10.5, 'Bauernhof');
+      boxAt(x, z, a, 6, 4, 7.5, 14.4, h - 1.2, h - 1.2 + 12, 'Scheune');
+      const [dx, dz] = rot(a, -9, 14);
+      OL.add({ type: 'cyl', x: x + dx, z: z + dz, y0: h - 1.2, y1: h - 1.2 + 15.6, r: 3.2, hard: 1, kind: 'Silo' });
+    }
+    const sy = Math.sin(this.windYaw), cy = Math.cos(this.windYaw);
+    for (const [x, h, z] of L.tower) {
+      OL.add({ type: 'cyl', x, z, y0: h - 2, y1: h - 2 + HUB + 2.4, r: 2.4, hard: 1, kind: 'Windrad' });
+      OL.add({ type: 'disc', x: x - 4.5 * sy, y: h - 2 + HUB + 0.6, z: z - 4.5 * cy, r: 49, nx: sy, nz: cy, w: 4, hard: 0.9, kind: 'Rotorblatt' });
+    }
+    return OL;
+  }
+
+  /** knock a tree over (it was hit): tilt it away from the impact */
+  fellTree(tree, dirX, dirZ) {
+    const e = tree.e;
+    if (!e || !e.im || tree.fell) return;
+    tree.fell = 1;
+    const im = e.im, k = e.k, m4 = this._m4, q = this._q, q2 = this._q2, p = this._p, sv = this._s;
+    tree.m0 = new THREE.Matrix4();
+    im.getMatrixAt(k, tree.m0);
+    const d = Math.hypot(dirX, dirZ) || 1;
+    const axis = this._n.set(dirZ / d, 0, -dirX / d); // horizontal, perpendicular to the push
+    q.setFromAxisAngle(this._up, tree.r * 6.28);
+    q2.setFromAxisAngle(axis, 1.25 + tree.r * 0.25);
+    q.premultiply(q2);
+    p.set(tree.x, tree.y, tree.z);
+    sv.set(tree.sc * (0.85 + tree.r * 0.3), tree.sc, tree.sc * (0.85 + tree.r * 0.3));
+    im.setMatrixAt(k, m4.compose(p, q, sv));
+    im.instanceMatrix.needsUpdate = true;
+  }
+
+  /** stand a felled tree up again (restart) */
+  standTree(tree) {
+    const e = tree.e;
+    if (!tree.fell || !e || !e.im || !tree.m0) return;
+    tree.fell = 0;
+    e.im.setMatrixAt(e.k, tree.m0);
+    e.im.instanceMatrix.needsUpdate = true;
   }
 
   /** does the chunk touch any urban area (coarse test) */
@@ -467,6 +545,9 @@ export class Scenery {
   buildLandmarks() {
     const t = this.world.terrain;
     const mg = new Merger();
+    this.landmarkObstacles = new ObstacleLayer('landmarks');
+    // steam clouds over the cooling towers are not solid
+    const stopRec = recordMerger(mg, this.landmarkObstacles, { minH: 2, minTop: -1e9, kind: 'Bauwerk', filter: (geo, color, type) => !(type === 'IcosahedronGeometry' && (color === '#ffffff' || color === '#f3f5f7')) });
     const ground = (x, z) => t.heightAt(x, z);
     for (const lm of this.world.def.landmarks) {
       const { x, z } = lm;
@@ -588,6 +669,8 @@ export class Scenery {
       mg.addAt(new THREE.CylinderGeometry(1.4, 1.4, 2.5, 10), '#ffe9a0', x, h - 1 + 25.75, z);
       mg.addAt(new THREE.ConeGeometry(2.0, 2.2, 10), '#d8453c', x, h - 1 + 28.1, z);
     }
+    stopRec();
+    if (this.world.obstacles) this.world.obstacles.addLayer(this.landmarkObstacles);
     const lmMesh = mg.mesh(this.mat);
     lmMesh.name = 'landmarks';
     lmMesh.castShadow = true;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Merger, lambert, canvasTexture } from '../util/geo.js';
 import { mulberry32 } from '../util/noise.js';
 import { AIRPORT_DEFS } from './region.js';
+import { ObstacleLayer, recordMerger } from './obstacles.js';
 
 // Surface heights above the flattened terrain. Every layer gets its own height so
 // overlapping surfaces never share a plane (no z-fighting).
@@ -400,6 +401,10 @@ export class Airport {
       }
     }
 
+    // buildings, towers, tanks and parked jets from here on are obstacles
+    this.obstacleLayer = new ObstacleLayer(`airport-${this.id}`, { x: this.x, z: this.z, y: this.elev, rot: -this.hdgRad });
+    const rec = { minH: 2, kind: 'Gebäude' };
+    const stopRec = recordMerger(mg, this.obstacleLayer, rec);
     const hangar = (s, depthCenter, w, d, h, wall, roof) => {
       mg.box(d, h, w, wall, depthCenter, h / 2, -s);
       const roofGeo = new THREE.CylinderGeometry(d / 2, d / 2, w, 7, 1, false, 0, Math.PI);
@@ -460,10 +465,12 @@ export class Airport {
     }
     // parked airliners (one merged mesh)
     const apronH = this.surface === 'grass' ? H_GRASS_RWY - 0.05 : H_APRON;
+    rec.kind = 'Flugzeug'; rec.hard = 0.8;
     for (const [s, t, yaw] of jets) {
       if (rand() < 0.2) continue;
       addParkedJet(mg, rand, t, apronH, -s, yaw, rand() < 0.15 ? 1.35 : 1);
     }
+    stopRec();
     const struct = mg.mesh(lambert('#ffffff', { vertexColors: true }));
     struct.castShadow = true;
     struct.receiveShadow = true;
@@ -480,6 +487,8 @@ export class Airport {
         p.position.set(apMid + (big ? 0 : sd * 15), apronH + 1.18, -s);
         p.rotation.y = sd * Math.PI / 2 + (rand() - 0.5) * 0.3;
         g.add(p);
+        const ry = p.rotation.y;
+        this.obstacleLayer.add({ type: 'box', x: p.position.x, z: p.position.z, y0: apronH, y1: apronH + 2.8, hx: 5.4, hz: 4.2, c: Math.cos(ry), s: Math.sin(ry), hard: 0.7, kind: 'Flugzeug' });
       }
     }
 

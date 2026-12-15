@@ -14,6 +14,8 @@ import { settings, saveSettings, TREE_DENSITY } from './settings.js';
 import { WORLDS } from './world/worlds.js';
 import { LESSONS, TutorialRunner } from './tutorial.js';
 import { Explosion } from './fx/explosion.js';
+import { DamageFx } from './fx/damageFx.js';
+import { DamageVisuals } from './aircraft/damageVisuals.js';
 import { smoothstep } from './util/noise.js';
 import { ChaseHud } from './hud.js';
 import { MapView } from './mapview.js';
@@ -71,6 +73,8 @@ export class Game {
   async load(progress) {
     await this.buildWorld(WORLDS[settings.world] ? settings.world : 'de', progress);
     this.explosion = new Explosion(this.scene, this.world);
+    this.damageFx = this.damageFx || new DamageFx(this.scene, this.world);
+    this.felled = this.felled || [];
     this.crashCam = null;
     this.hud = new ChaseHud(); // optional on-screen display (UI button in the Tab bar)
     this.mapView = new MapView(this.world); // map window of the toolbar
@@ -128,6 +132,8 @@ export class Game {
     this.setAircraft(acId || 'c172');
     this.player.model.visible = false;
     if (this.explosion) this.explosion.world = this.world;
+    if (this.damageFx) { this.damageFx.world = this.world; this.damageFx.clear(); }
+    this.felled = [];
     if (this.mapView) this.mapView.world = this.world;
     this.world.env.onThunder = (d) => this.audio.thunder(d);
     if (this._env) this.restoreEnv(this._env);
@@ -245,6 +251,8 @@ export class Game {
       this.player.dispose(this.scene);
     }
     this.player = new PlayerAircraft(this.scene, this.world, a.spec, this.mapImage);
+    if (!this.damageFx) this.damageFx = new DamageFx(this.scene, this.world);
+    this.damageVis = new DamageVisuals(this.player, this.damageFx);
     this.player.head.add(this.camera);
     this.camera.position.set(0, 0, 0);
     this.camera.quaternion.identity();
@@ -287,6 +295,12 @@ export class Game {
     this.world.prepare({ x: sp.x, y: sp.y ?? ap.elev, z: sp.z });
     const fm = this.player.fm;
     fm.reset(sp);
+    // repaired aircraft, trees stand again
+    this.damageFx.clear();
+    this.damageVis.reset();
+    for (const t of this.felled) { this.world.scenery.standTree(t); t.down = false; }
+    this.felled.length = 0;
+    this.wreckTimer = 0;
     if (cfg.parkingBrake || cfg.start === 'apron') fm.controls.parkingBrake = true;
     this.endCrashCam();
     this.toolbar.toggle(false);
@@ -493,6 +507,20 @@ export class Game {
         this.audio.click();
         efb.showFlash(fm.assist ? 'Flughilfe AN' : 'Flughilfe AUS', 2);
         break;
+      case 'repair':
+        if (fm.crashed || !fm.state.onGround || fm.vel.length() > 1) break;
+        {
+          // whole again, standing on its wheels where it was
+          const f = new THREE.Vector3(0, 0, -1).applyQuaternion(fm.quat);
+          fm.reset({ x: fm.pos.x, z: fm.pos.z, headingDeg: Math.atan2(f.x, -f.z) * 180 / Math.PI, onGround: true });
+          fm.controls.parkingBrake = true;
+        }
+        this.wreckTimer = 0;
+        this.damageVis.reset();
+        this.damageFx.clear();
+        this.audio.chime();
+        efb.showFlash('Flugzeug repariert', 2.5, '#9ff0b5');
+        break;
       case 'refuel':
         fm.fuel.left = fm.fuel.right = sp.fuel.capacity / 2;
         fm.engineRunning = true;
@@ -525,7 +553,7 @@ export class Game {
         case 'KeyZ': this.action('ap'); break;
         case 'Tab': this.toolbar.toggle(); this.audio.click(); break;
         case 'KeyR':
-          if (fm.crashed) { this.restart(); break; }
+          if (fm.crashed || fm.wrecked) { this.restart(); break; }
           this.action('spoiler');
           break;
         case 'Escape': if (this.toolbar.open) this.toolbar.toggle(false); else this.pause(); break;
@@ -555,6 +583,14 @@ export class Game {
         if (/AUS – /.test(ev.text) && /Autopilot/.test(ev.text)) this.audio.apOff();
       } else if (ev.type === 'scrape') {
         this.audio.scrape();
+      } else if (ev.type === 'tree') {
+        this.world.scenery.fellTree(ev.tree, ev.dx, ev.dz);
+        this.felled.push(ev.tree);
+      } else if (ev.type === 'wreck') {
+        // came to rest broken but in one piece: no explosion, end card after a moment
+        this.wreckReason = ev.reason;
+        this.wreckTimer = 3.5;
+        this.audio.scrape();
       } else if (ev.type === 'crash') {
         this.audio.crash();
         this.audio.explosion();
@@ -565,6 +601,23 @@ export class Game {
       }
     }
     fm.events.length = 0;
+    // damage: visuals first (debris, smoke), then messages and sounds
+    const dm = fm.damage;
+    this.damageVis.update();
+    for (const ev of dm.events) {
+      if (ev.type === 'msg') {
+        this.player.panel.efb.showFlash(ev.text, 4, ev.color);
+      } else if (ev.type === 'hit') {
+        const k = Math.min(1, ev.e / 25);
+        if (ev.soft) this.audio.burst({ freq: 700, q: 0.4, dur: 0.35, gain: 0.12 + k * 0.2 });
+        else { this.audio.touchdown(k); this.audio.scrape(); }
+        this.player.shake = Math.max(this.player.shake, 0.15 + k * 0.6);
+      } else if (ev.type === 'part' || ev.type === 'gear') {
+        this.audio.burst({ freq: 260, q: 0.6, dur: 0.5, gain: 0.45, type: 'lowpass' });
+        this.player.shake = Math.max(this.player.shake, 0.6);
+      }
+    }
+    dm.events.length = 0;
   }
 
   loop() {
@@ -583,6 +636,19 @@ export class Game {
         this.handleEvents();
         if (this.tutorial) this.tutorial.update(dt);
         else if (Math.floor(this.world.time) !== Math.floor(this.world.time - dt)) this.freeflightPage(false);
+        if (this.wreckTimer > 0 && !p.fm.crashed) {
+          this.wreckTimer -= dt;
+          if (this.wreckTimer <= 0) {
+            this.state = 'paused';
+            this.input.enabled = false;
+            this.ignoreUnlock = true;
+            this.input.releaseLock();
+            this.audio.mute(true);
+            this.toolbar.toggle(false);
+            const dm = p.fm.damage;
+            this.ui.onCrash(this.wreckReason, p.fm.ditched ? 'Notwasserung' : 'Bruchlandung', dm.summary());
+          }
+        }
         if (this.crashTimer > 0) {
           this.crashTimer -= dt;
           if (this.crashTimer <= 0) {
@@ -592,7 +658,7 @@ export class Game {
             this.input.releaseLock();
             this.audio.mute(true);
             this.toolbar.toggle(false);
-            this.ui.onCrash(p.fm.crashReason);
+            this.ui.onCrash(p.fm.crashReason, 'Absturz!', p.fm.damage.summary());
           }
         }
         const big = p.spec.fbw && p.spec.groundSpoilers;
@@ -602,6 +668,7 @@ export class Game {
       }
       // the explosion keeps burning behind the crash screen
       if (this.crashCam) this.updateCrash(dt);
+      this.damageFx.update(this.state === 'flying' ? dt : 0, p.fm.crashed ? null : p.fm.vel);
       this.mapView.update(this.state === 'flying' ? dt : 0, p.fm);
       const zoom = this.state === 'flying' && (this.input.rightDown || this.input.key('KeyC'));
       p.updateVisuals(this.state === 'flying' ? dt : 0, this.camera, this.state === 'flying' ? this.input : null, settings, zoom, !this.crashCam);

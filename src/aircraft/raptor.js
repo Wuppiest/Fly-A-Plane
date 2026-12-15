@@ -15,6 +15,8 @@ export const RAPTOR = {
   short: 'F-22 RAPTOR',
   build: (o) => buildRaptorModel(o),
   panel: 'jet',
+  bodyHalfWidth: 1.6,
+  debrisColor: '#8f969d',
   mass: 25000, // with half the fuel; ~28.7 t full
   inertia: [230000, 260000, 40000], // pitch, yaw, roll
   // maneuver mode (M): post-stall with thrust vectoring - cobra, kulbit, J-turn

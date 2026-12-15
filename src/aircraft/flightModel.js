@@ -3,6 +3,7 @@
 // omega (body rates): x = pitch-up, y = yaw-left, z = roll-left (right-hand rule).
 import * as THREE from 'three';
 import { Autopilot } from './autopilot.js';
+import { Damage } from './damage.js';
 import { clamp, smoothstep } from '../util/noise.js';
 
 const G = 9.81;
@@ -28,6 +29,8 @@ const DEFAULT_MANEUVER = { q: 90 * Math.PI / 180, p: 180 * Math.PI / 180, r: 80 
 const _tmp = new THREE.Vector3();
 const _tmp2 = new THREE.Vector3();
 const _r = new THREE.Vector3();
+const _hit = { depth: 0, o: null, layer: null, n: new THREE.Vector3(), tmpN: new THREE.Vector3() };
+const _wp = new THREE.Vector3();
 const _pv = new THREE.Vector3();
 const _omW = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
@@ -72,8 +75,11 @@ export class FlightModel {
     }));
     // height of the CG above the ground when level on the wheels (for AGL)
     this.restHeight = spec.gear.restHeight ?? (-Math.min(...spec.gear.wheels.map((w) => w.pos[1])) - 0.07);
-    this.points = spec.crashPoints.map((c) => ({ ...c, p: new THREE.Vector3(...c.pos) }));
+    this.damage = new Damage(spec); // per-part damage from ground and obstacle contacts
     this.crashed = false;
+    this.wrecked = false; // came to rest damaged (no explosion)
+    this.ditched = false;
+    this._wreckT = 0;
     this.crashReason = '';
     this.events = []; // touchdown, crash, ... consumed by the game
     this.ap = new Autopilot(this);
@@ -92,6 +98,10 @@ export class FlightModel {
     this.speedbrake = false;
     this.spoilers = 0;
     if (this.ap) this.ap.reset();
+    if (this.damage) this.damage.reset();
+    this.wrecked = false;
+    this.ditched = false;
+    this._wreckT = 0;
     this.crashed = false;
     this.crashReason = '';
     this.events.length = 0;
@@ -194,6 +204,8 @@ export class FlightModel {
     const sigma = rho / 1.225;
     const fuelTotal = this.fuel.left + this.fuel.right;
     if (fuelTotal <= 0.01) this.engineRunning = false;
+    const DM = this.damage, DE = DM.eff;
+    if (DE.dead) this.engineRunning = false; // propeller bent / all engines failed
     const E = sp.engine;
 
     // ---------- air data ----------
@@ -241,6 +253,8 @@ export class FlightModel {
       // slipstream: extra dynamic pressure over the tail from the propeller
       qTail = qd + E.slipstream * Math.max(0, thrust);
     }
+    const thrust0 = thrust;
+    if (thrust > 0) thrust *= DE.thrust;
     if (gph > 0) {
       const burn = (gph / 3600) * dt;
       this.fuel.left = Math.max(0, this.fuel.left - burn / 2);
@@ -276,12 +290,14 @@ export class FlightModel {
       if (sp.groundSpoilers) CL *= 1 - (onGnd ? 0.6 : 0.12) * this.spoilers;
     }
     const stalled = alpha > aStall;
+    const CLwing = CL;
+    CL *= DE.lift; // lost wing area
     // ground effect
     const agl = this.state.aglM ?? 100;
     const hb = Math.max(0.05, agl / b);
     const ge = (16 * hb * hb) / (1 + 16 * hb * hb);
     const CD = A.CD0 + (this.spoilers || 0) * (A.CDspoiler ?? 0.34) + A.CDflap * flapFrac + A.k * CL * CL * ge + 1.1 * Math.sin(alpha) ** 2 + (stalled ? 0.05 : 0) + (this.gearPos * (A.CDgear || 0))
-      + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0);
+      + (A.CDwave ? A.CDwave * (smoothstep(0.85, 1.02, mach) - 0.3 * smoothstep(1.2, 2.0, mach)) : 0) + DE.cd;
     const CY = A.CYb * beta + A.CYdr * c.rudder * (qTail / Math.max(qd, 1)) * 0.6;
 
     // stall buffet / wing drop
@@ -454,11 +470,12 @@ export class FlightModel {
     const Cnb = A.Cnb + (assist ? A.assistCnb : 0); // assist: auto-coordination (kills sideslip)
     const rateK = 0.25 * rho * V * S; // qd*S * (x / 2V)
     this.surf.elev = elev; this.surf.ail = ailIn; this.surf.rud = c.rudder;
-    let Lroll = qd * S * b * (A.Clb * beta + A.Clda * ailIn + stallRoll + levelRoll) + rateK * b * b * (A.Clp * p + A.Clr * r);
-    let Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * alpha + A.Cmflap * flapFrac) + qTail * S * cbar * A.Cmde * elev + rateK * cbar * cbar * A.Cmq * qr
+    let Lroll = qd * S * b * (A.Clb * beta + A.Clda * ailIn * DE.aileron + stallRoll + levelRoll + 0.22 * CLwing * DE.liftAsym) + rateK * b * b * (A.Clp * p + A.Clr * r);
+    let Mpitch = qd * S * cbar * (A.Cm0 + A.Cma * alpha * DE.pitchStab + A.Cmflap * flapFrac) + qTail * S * cbar * A.Cmde * elev * DE.elevator + rateK * cbar * cbar * A.Cmq * qr * DE.pitchStab
       + thrust * (E.thrustPitchArm || 0)
       + Math.max(0, thrust) * (E.tvArm || 0) * Math.sin(elev * (E.tvMax || 0)); // thrust vectoring
-    let Nyaw = qd * S * b * (Cnb * beta + A.Cnda * ailIn) + qTail * S * b * A.Cndr * c.rudder + rateK * b * b * (A.Cnr * r + A.Cnp * p)
+    let Nyaw = qd * S * b * (Cnb * beta * DE.yawStab + A.Cnda * ailIn) + qTail * S * b * A.Cndr * c.rudder * DE.rudder + rateK * b * b * (A.Cnr * r * DE.yawStab + A.Cnp * p)
+      + Math.max(0, thrust0) * DE.yawArm // asymmetric thrust (failed engine)
       - (this.assist ? 0 : thrust * (E.pFactor || 0) * (this.state.onGround ? 1 : 0.3));
     // tailwheel aircraft want to swap ends on the ground (ground loop); the
     // assist damps the yaw rate there like an attentive pilot on the pedals
@@ -542,15 +559,17 @@ export class FlightModel {
     let anyContact = false;
     let surfaceType = null;
     const torqueW = _tmp2.set(0, 0, 0);
-    for (const wh of this.wheels) {
-      if (wh.retractable && this.gearPos < 0.98) { wh.contact = false; wh.compression = 0; continue; }
+    const DMg = DM.gear;
+    for (let wi = 0; wi < this.wheels.length; wi++) {
+      const wh = this.wheels[wi];
+      if ((wh.retractable && this.gearPos < 0.98) || DMg[wi]) { wh.contact = false; wh.compression = 0; continue; }
       _r.copy(wh.p).applyQuaternion(q);
       const wx = this.pos.x + _r.x, wy = this.pos.y + _r.y, wz = this.pos.z + _r.z;
       const g = this.world.groundAt(wx, wz, _ground);
       const pen = g.h - wy;
       wh.wasContact = wh.contact;
       if (pen <= 0) { wh.contact = false; wh.compression = 0; continue; }
-      if (g.type === 'water') { this.crash('Im Wasser gelandet'); return; }
+      if (g.type === 'water') { wh.contact = false; wh.compression = 0; continue; } // the hull takes over (ditching)
       wh.contact = true;
       anyContact = true;
       surfaceType = g.type;
@@ -558,8 +577,16 @@ export class FlightModel {
       const n = g.normal;
       _pv.crossVectors(_omW, _r).add(this.vel);
       const vn = _pv.dot(n);
-      if (!wh.wasContact && -vn > sp.gear.maxImpact) { this.crash(`Fahrwerk gebrochen (${Math.round(-vn * 196.85)} ft/min)`); return; }
-      if (pen > sp.gear.maxCompression) { this.crash('Fahrwerk zusammengebrochen'); return; }
+      // too hard: this leg collapses (the airframe then rests on belly / wing / nacelle)
+      // design limit exceeded: a warning; half as much again: the leg breaks
+      if (!wh.wasContact && -vn > sp.gear.maxImpact && -vn <= sp.gear.maxImpact * 1.5 && wh.main) DM.msg('Sehr harte Landung – Fahrwerk überlastet', '#ffe38a');
+      if ((!wh.wasContact && -vn > sp.gear.maxImpact * 1.5) || pen > sp.gear.maxCompression * 1.25) {
+        DM.breakGear(wi, `Fahrwerk gebrochen (${Math.round(-vn * 196.85)} ft/min)`);
+        if (-vn > sp.gear.maxImpact * 2.2) DM.hitBody(-vn * 1.6, { label: `Aufschlag mit ${Math.round(-vn * 196.85)} ft/min` }, null);
+        if (DM.destroyed) { this.crash(DM.reason); return; }
+        wh.contact = false; wh.compression = 0;
+        continue;
+      }
       if (!wh.wasContact && wh.main) this.events.push({ type: 'touch', vs: vn, wheel: wh.name });
       let Fn = wh.k * pen - wh.c * vn;
       if (Fn < 0) Fn = 0;
@@ -583,33 +610,101 @@ export class FlightModel {
       torqueW.add(_tmp);
       wh.spin = vf;
     }
-    // structural contact points (wing tips, propeller, tail, belly)
-    for (const cp of this.points) {
-      _r.copy(cp.p).applyQuaternion(q);
+    // ---------- airframe contacts: ground, water and obstacles ----------
+    // every sample belongs to a part; an impact damages that part (see damage.js)
+    const kG = sp.mass * 60, cG = sp.mass * 4;
+    const O = this.world.obstacles;
+    const span = sp.aero.b / 2;
+    const nCand = O ? O.gather(this.pos.x, this.pos.y, this.pos.z, span * 1.15 + 6 + this.vel.length() * dt) : 0;
+    let hullContact = false, bellyContact = false;
+    for (const sm of DM.samples) {
+      if (!DM.alive(sm)) { sm.contact = false; sm.obs = null; continue; }
+      _r.copy(sm.p).applyQuaternion(q);
       const px = this.pos.x + _r.x, py = this.pos.y + _r.y, pz = this.pos.z + _r.z;
-      const g = this.world.groundAt(px, pz, _ground);
-      const pen = g.h - py;
-      if (pen <= 0) continue;
-      if (cp.skid && g.type !== 'water') {
-        _pv.crossVectors(_omW, _r).add(this.vel);
-        const vn = _pv.dot(g.normal);
-        if (-vn > 3) { this.crash(cp.label); return; }
-        const Fn = Math.max(0, 60000 * pen - 4000 * vn);
-        _F.copy(g.normal).multiplyScalar(Fn);
-        _tmp.copy(_pv).addScaledVector(g.normal, -vn);
-        if (_tmp.lengthSq() > 1e-4) _F.addScaledVector(_tmp.normalize(), -0.5 * Fn);
-        _Fw.add(_F);
-        _tmp.crossVectors(_r, _F);
-        torqueW.add(_tmp);
-        this.events.push({ type: 'scrape' });
+      _pv.crossVectors(_omW, _r).add(this.vel);
+      // --- ground / water
+      if (!sm.obstacleOnly) {
+        const g = this.world.groundAt(px, pz, _ground);
+        const pen = g.h - py;
+        if (pen > 0) {
+          const n = g.normal;
+          const vn = _pv.dot(n);
+          _tmp.copy(_pv).addScaledVector(n, -vn);
+          const vt = _tmp.length();
+          const water = g.type === 'water';
+          if (!sm.contact) {
+            // ditching works only slow and flat (about the approach speed, gentle sink)
+            if (water && (this.vel.length() > Math.max(30, (sp.vspeeds?.vs0 || 50) * 0.5144 * 1.5) || -vn > 6.5)) { this.crash('Ins Wasser gestürzt'); return; }
+            const vImp = Math.max(0, -vn) + (sm.comp === 'belly' || sm.comp === 'tail' || sm.comp === 'body' ? 0 : 0.08 * vt);
+            _wp.set(px, py, pz);
+            if (DM.impact(sm, vImp, water ? 0.6 : 1, water ? 'Wasser' : null, _wp)) { this.crash(DM.reason); return; }
+            if (water && !this.ditched) { this.ditched = true; DM.msg('Notwasserung!', '#9fd3ff'); }
+            if (!water) this.events.push({ type: 'scrape' });
+          } else {
+            DM.scrape(sm, vt, dt);
+            if (vt > 6 && Math.random() < dt * 8) this.events.push({ type: 'scrape' });
+          }
+          sm.contact = true;
+          hullContact = true;
+          if (sm.comp !== 'tail') bellyContact = true;
+          const Fn = Math.max(0, kG * pen - cG * vn);
+          _F.copy(n).multiplyScalar(Fn);
+          if (vt > 1e-3) _F.addScaledVector(_tmp, -(water ? 0.9 : g.type === 'grass' ? 0.55 : 0.42) * Fn / Math.max(vt, 0.5));
+          _Fw.add(_F);
+          _tmp.crossVectors(_r, _F);
+          torqueW.add(_tmp);
+          if (sm.comp === 'engine' && water) DM.scrape(sm, 200, dt); // flooded
+          continue;
+        }
+        sm.contact = false;
+      }
+      // --- obstacles (trees, buildings, turbines, parked aircraft ...)
+      if (!nCand) { sm.obs = null; continue; }
+      const hit = O.test(px, py, pz, _hit);
+      if (!hit) { sm.obs = null; continue; }
+      const o = hit.o, n = hit.n;
+      const vn = _pv.dot(n);
+      const speed = _pv.length();
+      _wp.set(px, py, pz);
+      if (o.soft || o.tree || o.type === 'disc') {
+        // branches / a trunk / rotor blades: one blow, then the thing breaks
+        if (sm.obs !== o) {
+          sm.obs = o;
+          if (DM.impact(sm, speed, o.hard, o.kind, _wp, !!o.tree)) { this.crash(DM.reason); return; }
+          const J = o.tree ? (o.soft ? 1400 : 2600) * (o.tree.sc / 18) : 9000;
+          if (speed > 1) {
+            _F.copy(_pv).multiplyScalar(-Math.min(J / speed, sp.mass * 0.35) / dt);
+            _Fw.add(_F);
+            _tmp.crossVectors(_r, _F);
+            torqueW.add(_tmp);
+          }
+          if (o.tree) { o.tree.down = true; this.events.push({ type: 'tree', tree: o.tree, dx: this.vel.x, dz: this.vel.z }); }
+          else o.broken = true;
+        }
         continue;
       }
-      this.crash(g.type === 'water' ? 'Ins Wasser gestürzt' : cp.label);
-      return;
+      // solid: buildings, masts, hangars, parked aircraft
+      if (sm.obs !== o) {
+        sm.obs = o;
+        _tmp.copy(_pv).addScaledVector(n, -vn);
+        const vImp = Math.max(0, -vn) + 0.25 * _tmp.length();
+        if (DM.impact(sm, vImp, o.hard, o.kind, _wp)) { this.crash(DM.reason); return; }
+        this.events.push({ type: 'scrape' });
+      }
+      bellyContact = true;
+      const Fn = Math.max(0, kG * Math.min(hit.depth, 2) - cG * vn);
+      _F.copy(n).multiplyScalar(Fn);
+      _tmp.copy(_pv).addScaledVector(n, -vn);
+      const vt = _tmp.length();
+      if (vt > 1e-3) _F.addScaledVector(_tmp, -0.45 * Fn / Math.max(vt, 0.5));
+      _Fw.add(_F);
+      _tmp.crossVectors(_r, _F);
+      torqueW.add(_tmp);
     }
-    // body/terrain catch-all (e.g. flying into a mountain side)
+    // deep inside the terrain (e.g. straight into a mountain side)
     const gc = this.world.groundAt(this.pos.x, this.pos.z, _ground);
-    if (this.pos.y < gc.h + 0.3) { this.crash(gc.type === 'water' ? 'Ins Wasser gestürzt' : 'Bodenberührung'); return; }
+    if (this.pos.y < gc.h - 0.6 && this.vel.length() > 8) { this.crash(gc.type === 'water' ? 'Ins Wasser gestürzt' : 'Ins Gelände geflogen'); return; }
+    this.state.hullContact = hullContact;
 
     // ---------- integrate ----------
     this.vel.addScaledVector(_Fw, dt / m);
@@ -631,7 +726,7 @@ export class FlightModel {
     }
 
     // ---------- bookkeeping ----------
-    this.state.onGround = anyContact;
+    this.state.onGround = anyContact || bellyContact;
     if (surfaceType) this.state.surface = surfaceType;
     if (anyContact) this._groundRoll += dt; else this._groundRoll = 0;
     if (!anyContact) this._airborneTime += dt; else if (this._groundRoll > 1) this._airborneTime = 0;
@@ -647,8 +742,17 @@ export class FlightModel {
     this.state.gLoad = _sfAcc.y / G;
     this.state.mach = mach;
     if (sp.gLimit && !this.maneuver && !anyContact && (this.state.gLoad > sp.gLimit || this.state.gLoad < -sp.gLimit * 0.5)) {
-      this.crash(`Struktur überlastet (${this.state.gLoad.toFixed(1)} g)`);
+      DM.overload(this.state.gLoad);
     }
+    // came to rest damaged (belly landing, collapsed gear, ditching, lost wing ...)
+    if (!this.wrecked && (anyContact || hullContact) && this.vel.length() < 0.8 && (DM.severe || this.ditched || bellyContact)) {
+      this._wreckT += dt;
+      if (this._wreckT > 2.5) {
+        this.wrecked = true;
+        const r = this.ditched ? 'Notwasserung – das Flugzeug treibt im Wasser' : DM.severe || bellyContact ? 'Notlandung – das Flugzeug ist beschädigt liegen geblieben' : '';
+        this.events.push({ type: 'wreck', reason: r });
+      }
+    } else if (!this.wrecked) this._wreckT = 0;
   }
 
   crash(reason) {

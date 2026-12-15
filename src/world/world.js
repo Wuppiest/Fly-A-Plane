@@ -10,6 +10,7 @@ import { NightLights } from './nightLights.js';
 import { VillageField } from './villages.js';
 import { RoadNet, RoadLayer, Traffic } from './roads.js';
 import { WORLDS } from './worlds.js';
+import { Obstacles } from './obstacles.js';
 import { mulberry32 } from '../util/noise.js';
 
 const SURFACE_PHYS = {
@@ -69,6 +70,7 @@ export class World {
       this.root.add(m);
     }
 
+    this.obstacles = new Obstacles(); // trees, buildings, turbines ... for collisions
     this.sky = sky || new Sky(scene);
     this.scenery = new Scenery(scene, this);
     this.wind = { fromDeg: 240, speed: 0, gust: 0 };
@@ -87,7 +89,7 @@ export class World {
 
   buildDetails(parkedPlaneFactory, treeDensity = 1) {
     const rand = mulberry32(42);
-    for (const ap of this.airports) this.root.add(ap.build(parkedPlaneFactory, rand));
+    for (const ap of this.airports) { this.root.add(ap.build(parkedPlaneFactory, rand)); this.obstacles.addLayer(ap.obstacleLayer); }
     this.scenery.buildTrees(treeDensity);
     this.scenery.buildVillages();
     this.scenery.buildLandmarks();

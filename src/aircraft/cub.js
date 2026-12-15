@@ -14,6 +14,7 @@ export const PIPER_CUB = {
   build: (o) => buildCubModel(o),
   panel: 'cub',
   mass: 500,
+  debrisColor: '#f2c230',
   inertia: [950, 1450, 820], // pitch, yaw, roll
   maneuver: { q: 70 * D, p: 180 * D, r: 90 * D, authority: 1.4, minAcc: 3.5 },
   eye: [0, 0.5, 0.14],

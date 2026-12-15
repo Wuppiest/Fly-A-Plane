@@ -297,6 +297,8 @@ export class Toolbar {
         <button data-act="refuel">Volltanken</button>
       </div>
       <div class="tb-fuel"><span>Treibstoff</span><div><i data-pl="fuel"></i></div><b data-pl="fueltxt"></b></div>
+      <h5>Zustand</h5><ul class="tb-dmg" data-pl="dmg"></ul>
+      <button class="tb-repair" data-act="repair">Reparieren (nur am Boden, im Stand)</button>
       <div class="ap-hint" data-pl="hint"></div>`;
     w.querySelectorAll('[data-flap]').forEach((b) => b.addEventListener('click', () => { this.game.action('flapsSet', +b.dataset.flap); this.refreshPlane(); }));
     w.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { this.game.action(b.dataset.act); this.refreshPlane(); }));
@@ -318,6 +320,17 @@ export class Toolbar {
     const pct = Math.round(((fm.fuel.left + fm.fuel.right) / sp.fuel.capacity) * 100);
     const bar = w.querySelector('[data-pl="fuel"]');
     if (bar) { bar.style.width = `${pct}%`; w.querySelector('[data-pl="fueltxt"]').textContent = `${pct} %`; }
+    const dl = w.querySelector('[data-pl="dmg"]');
+    if (dl) {
+      const lines = fm.damage.summary();
+      const key = lines.join('|');
+      if (dl.dataset.k !== key) {
+        dl.dataset.k = key;
+        dl.innerHTML = lines.length ? lines.map((l) => `<li>${l}</li>`).join('') : '<li class="ok">Keine Schäden</li>';
+      }
+      const rb = w.querySelector('[data-act="repair"]');
+      if (rb) rb.disabled = !lines.length || fm.crashed || !fm.state.onGround || fm.vel.length() > 1;
+    }
     const hint = w.querySelector('[data-pl="hint"]');
     if (hint) hint.textContent = 'Tasten: F Klappen · G Fahrwerk · R Spoiler · P Parkbremse · L Landelicht · K Kamera · M Manöver';
   }

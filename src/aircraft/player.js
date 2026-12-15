@@ -28,6 +28,9 @@ export class PlayerAircraft {
     this.parts = parts;
     scene.add(root);
     this.fm = new FlightModel(spec, world);
+    root.updateMatrixWorld(true);
+    this.bounds = new THREE.Box3().setFromObject(root);
+    this.fm.damage.setBounds(this.bounds);
     this.panel = new InstrumentPanel(spec, parts, world, mapImage);
     this.head = new THREE.Object3D();
     this.head.position.set(...spec.eye);
