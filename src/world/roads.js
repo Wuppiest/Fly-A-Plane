@@ -205,13 +205,13 @@ export class RoadLayer {
     if (!data.roads.length && !data.rivers.length) return;
     const ctx = this.heightSampler(ch);
     ctx.wide = far ? 1.6 : 1; // far away: only rivers and motorways, a bit wider
-    const entry = { meshes: [], motorways: [] };
+    const entry = { meshes: [], ways: [], rivers: [] };
     const pos = [], col = [], wpos = [];
     for (const r of data.roads) {
       if (far ? r.cls !== 1 : lod === NEAR_MAX && r.cls > 3) continue;
       this.ribbon(r, ctx, pos, col, entry);
     }
-    for (const rv of data.rivers) this.river(rv, ctx, wpos);
+    for (const rv of data.rivers) this.river(rv, ctx, wpos, far ? null : entry);
     if (far) { // merged with all other far chunks into one mesh (few draw calls)
       if (pos.length || wpos.length) { this.far.set(key, { pos, col, wpos }); this.farDirty = true; }
       return;
@@ -220,7 +220,7 @@ export class RoadLayer {
     if (wpos.length) entry.meshes.push(this.mesh(wpos, null, this.waterMat, 'rivers'));
     for (const m of entry.meshes) this.group.add(m);
     this.meshes.set(key, entry);
-    if (this.traffic && lod === 0) this.traffic.add(key, entry.motorways);
+    if (this.traffic && lod === 0) this.traffic.add(key, entry.ways, entry.rivers);
   }
 
   /** rebuild the merged far mesh after chunks changed */
@@ -340,8 +340,9 @@ export class RoadLayer {
       });
     };
     let prev = null;
-    let line = r.cls === 1 ? [] : null;
-    const endLine = () => { if (line && line.length >= 15) entry.motorways.push(line); if (line) line = []; };
+    // centre lines for the vehicles: motorways, federal roads and railways
+    let line = r.cls === 1 || r.cls === 2 || r.cls === 5 ? [] : null;
+    const endLine = () => { if (line && line.length >= 15) entry.ways.push({ cls: r.cls, pts: line }); if (line) line = []; };
     for (const s of S) {
       if (s.kind === 2) { prev = null; endLine(); continue; }
       const cur = cross(s);
@@ -363,14 +364,17 @@ export class RoadLayer {
     tri(a, c, d);
   }
 
-  river(rv, ctx, pos) {
+  river(rv, ctx, pos, entry = null) {
     const t = this.world.terrain;
     const hw = (RIVER_HW[rv.w] || 30) * ctx.wide;
     const S = this.samples(rv.pts, Math.min(ctx.size / 2, ctx.size > 600 ? 300 : 90));
     let prev = null;
+    // centre line of the big rivers for the barges
+    let line = entry && rv.w >= 2 ? [] : null;
+    const endLine = () => { if (line && line.length >= 15) entry.rivers.push({ pts: line, lane: hw * 0.42 }); if (line) line = []; };
     for (const s of S) {
       const yc = ctx.h(s.x, s.z);
-      if (yc < -0.5 || (yc < 900 && t.lakeLevelAt(s.x, s.z) !== null) || ctx.aps.some((ap) => ap.contains(s.x, s.z, 0))) { prev = null; continue; }
+      if (yc < -0.5 || (yc < 900 && t.lakeLevelAt(s.x, s.z) !== null) || ctx.aps.some((ap) => ap.contains(s.x, s.z, 0))) { prev = null; endLine(); continue; }
       const nx = -(s.mz ?? s.dz), nz = s.mx ?? s.dx;
       const bank = Math.min(ctx.h(s.x + nx * (hw + 70), s.z + nz * (hw + 70)), ctx.h(s.x - nx * (hw + 70), s.z - nz * (hw + 70)));
       const cur = [-1, 0, 1].map((f) => {
@@ -381,8 +385,10 @@ export class RoadLayer {
         this.quad(pos, null, prev[0], prev[1], cur[1], cur[0]);
         this.quad(pos, null, prev[1], prev[2], cur[2], cur[1]);
       }
+      if (line) line.push(cur[1][0], cur[1][1], cur[1][2]);
       prev = cur;
     }
+    endLine();
   }
 
   setWaterColor(c) { this.waterMat.color.set(c); }
@@ -397,19 +403,29 @@ export class RoadLayer {
 
 const CAR_COLS = ['#f2f2f2', '#1d1f22', '#b9bec4', '#7d8288', '#b8322b', '#27508f', '#e8e2d0', '#3c4a3f', '#f2f2f2', '#9aa0a6'];
 
-/** Cars and lorries driving on the motorways of the nearest chunks. */
+/**
+ * Moving things on the ways of the nearest chunks: cars and lorries on the
+ * motorways and federal roads, trains on the railways, barges on the big
+ * rivers. One instanced mesh per kind and chunk.
+ */
 export class Traffic {
   constructor(parent) {
     this.group = new THREE.Group();
     this.group.name = 'traffic';
     parent.add(this.group);
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const car = new THREE.BoxGeometry(1.8, 0.8, 4.4).translate(0, 0.65, 0);
-    const cab = new THREE.BoxGeometry(1.6, 0.6, 2.2).translate(0, 1.35, 0.2);
-    this.carGeo = mergeColored([[car, '#ffffff'], [cab, '#3a3f45']]);
-    const box = new THREE.BoxGeometry(2.5, 3.2, 12.5).translate(0, 2.1, 1.2);
-    const cabin = new THREE.BoxGeometry(2.4, 2.6, 2.3).translate(0, 1.8, -6.4);
-    this.truckGeo = mergeColored([[box, '#ffffff'], [cabin, '#d8d8d8']]);
+    const B = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    this.geo = {
+      car: mergeColored([[B(1.8, 0.8, 4.4, 0, 0.65, 0), '#ffffff'], [B(1.6, 0.6, 2.2, 0, 1.35, 0.2), '#3a3f45']]),
+      truck: mergeColored([[B(2.5, 3.2, 12.5, 0, 2.1, 1.2), '#ffffff'], [B(2.4, 2.6, 2.3, 0, 1.8, -6.4), '#d8d8d8']]),
+      // trains: one coach = 26 m (white with red band, red regional, grey freight wagon)
+      ice: mergeColored([[B(2.9, 3.4, 25, 0, 2.3, 0), '#f1f2f0'], [B(2.94, 0.7, 23, 0, 2.7, 0), '#2a3038'], [B(2.94, 0.3, 25, 0, 1.55, 0), '#d0202c'], [B(2.2, 0.5, 24, 0, 4.15, 0), '#c9ccd0']]),
+      regio: mergeColored([[B(2.9, 3.5, 25, 0, 2.35, 0), '#c8202b'], [B(2.94, 0.8, 22, 0, 2.8, 0), '#2a3038'], [B(2.9, 0.4, 25, 0, 0.8, 0), '#5a5e63']]),
+      freight: mergeColored([[B(2.8, 3.0, 24, 0, 2.2, 0), '#8a4a32'], [B(2.8, 0.5, 24.5, 0, 0.75, 0), '#3d3f42']]),
+      loco: mergeColored([[B(3.0, 3.6, 19, 0, 2.4, 0), '#d0202c'], [B(3.04, 0.8, 2, 0, 3.2, -8.6), '#2a3038'], [B(3.0, 0.5, 19, 0, 0.75, 0), '#3d3f42']]),
+      // river barge: long dark hull, cargo, wheelhouse aft
+      barge: mergeColored([[B(9.5, 3, 85, 0, 0.6, 0), '#2f343a'], [B(8.4, 1.6, 60, 0, 2.6, -8), '#7d6a4e'], [B(7, 4.5, 7, 0, 4.0, 36), '#eef0f2'], [B(7.1, 1, 7.1, 0, 5.0, 36), '#28313b']]),
+    };
     this.sets = new Map();
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
@@ -419,39 +435,67 @@ export class Traffic {
     this._c = new THREE.Color();
   }
 
-  add(key, lines) {
+  static track(pts) {
+    const n = pts.length / 3, cum = [0];
+    for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(pts[3 * k] - pts[3 * k - 3], pts[3 * k + 2] - pts[3 * k - 1]));
+    return { pts, cum, len: cum[n - 1] };
+  }
+
+  add(key, ways, rivers = []) {
     this.drop(key);
-    if (!lines.length) return;
-    const tracks = [];
+    if (!ways.length && !rivers.length) return;
     let seed = key * 9301 + 49297;
     const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
-    const cars = [], trucks = [];
-    for (const pts of lines) {
-      const n = pts.length / 3, cum = [0];
-      for (let k = 1; k < n; k++) cum.push(cum[k - 1] + Math.hypot(pts[3 * k] - pts[3 * k - 3], pts[3 * k + 2] - pts[3 * k - 1]));
-      const len = cum[n - 1];
-      if (len < 60) continue;
-      const tr = { pts, cum, len };
-      tracks.push(tr);
+    const L = { car: [], truck: [], ice: [], regio: [], freight: [], loco: [], barge: [] };
+    for (const w of ways) {
+      const tr = Traffic.track(w.pts);
+      if (tr.len < 60) continue;
       for (const dir of [1, -1]) {
-        const count = Math.floor(len / 85);
-        for (let c = 0; c < count; c++) {
-          const truck = rnd() < 0.16;
-          const v = { tr, s: rnd() * len, dir, seg: 0, speed: truck ? 23 + rnd() * 2 : 30 + rnd() * 9, lane: truck ? 8.6 : rnd() < 0.55 ? 8.6 : 4.9, col: CAR_COLS[Math.floor(rnd() * CAR_COLS.length)] };
-          (truck ? trucks : cars).push(v);
+        if (w.cls === 1) {
+          const count = Math.floor(tr.len / 85);
+          for (let c = 0; c < count; c++) {
+            const truck = rnd() < 0.16;
+            L[truck ? 'truck' : 'car'].push({ tr, s: rnd() * tr.len, dir, seg: 0, speed: truck ? 23 + rnd() * 2 : 30 + rnd() * 9, lane: truck ? 8.6 : rnd() < 0.55 ? 8.6 : 4.9, col: CAR_COLS[Math.floor(rnd() * CAR_COLS.length)] });
+          }
+        } else if (w.cls === 2) {
+          const count = Math.floor(tr.len / 240);
+          for (let c = 0; c < count; c++) {
+            const truck = rnd() < 0.12;
+            L[truck ? 'truck' : 'car'].push({ tr, s: rnd() * tr.len, dir, seg: 0, speed: truck ? 19 + rnd() * 2 : 21 + rnd() * 5, lane: 2.4, col: CAR_COLS[Math.floor(rnd() * CAR_COLS.length)] });
+          }
+        } else if (w.cls === 5 && tr.len > 900 && rnd() < 0.7) {
+          // one train per direction: an ICE, a regional train or a freight train
+          const r = rnd();
+          const type = r < 0.35 ? 'ice' : r < 0.7 ? 'regio' : 'freight';
+          const n = type === 'ice' ? 8 : type === 'regio' ? 4 : 14;
+          const speed = type === 'ice' ? 58 + rnd() * 10 : type === 'regio' ? 33 + rnd() * 6 : 22 + rnd() * 4;
+          const s0 = rnd() * tr.len;
+          for (let k = 0; k < n; k++) {
+            const kind = type === 'freight' && k === 0 ? 'loco' : type;
+            L[kind].push({ tr, s: s0 - dir * k * 26, dir, seg: 0, speed, lane: 0, col: '#ffffff' });
+          }
         }
       }
     }
-    if (!cars.length && !trucks.length) return;
-    const make = (geo, list, truck) => {
-      if (!list.length) return null;
-      const im = new THREE.InstancedMesh(geo, this.mat, list.length);
+    for (const rv of rivers) {
+      const tr = Traffic.track(rv.pts);
+      if (tr.len < 400) continue;
+      for (const dir of [1, -1]) {
+        const count = Math.floor(tr.len / 2200) + (rnd() < 0.5 ? 1 : 0);
+        for (let c = 0; c < count; c++) L.barge.push({ tr, s: rnd() * tr.len, dir, seg: 0, speed: 3.5 + rnd() * 2.5, lane: rv.lane, y: -0.2, col: '#ffffff' });
+      }
+    }
+    const set = { lists: [] };
+    for (const kind of Object.keys(L)) {
+      const list = L[kind];
+      if (!list.length) continue;
+      const im = new THREE.InstancedMesh(this.geo[kind], this.mat, list.length);
       im.frustumCulled = false;
-      list.forEach((v, k) => im.setColorAt(k, this._c.set(truck ? (k % 3 ? '#e9e9e9' : '#c94a3a') : v.col)));
+      list.forEach((v, k) => im.setColorAt(k, this._c.set(kind === 'truck' ? (k % 3 ? '#e9e9e9' : '#c94a3a') : v.col)));
       this.group.add(im);
-      return im;
-    };
-    const set = { cars, trucks, carMesh: make(this.carGeo, cars, false), truckMesh: make(this.truckGeo, trucks, true) };
+      set.lists.push({ list, mesh: im });
+    }
+    if (!set.lists.length) return;
     this.sets.set(key, set);
     this.place(set, 0);
   }
@@ -459,36 +503,32 @@ export class Traffic {
   drop(key) {
     const set = this.sets.get(key);
     if (!set) return;
-    for (const m of [set.carMesh, set.truckMesh]) if (m) { this.group.remove(m); m.dispose(); }
+    for (const { mesh } of set.lists) { this.group.remove(mesh); mesh.dispose(); }
     this.sets.delete(key);
   }
 
   place(set, dt) {
     const m = this._m, q = this._q, p = this._p, up = this._up;
-    const step = (list, mesh) => {
-      if (!mesh) return;
+    for (const { list, mesh } of set.lists) {
       list.forEach((v, k) => {
         const tr = v.tr;
         v.s += v.speed * dt * v.dir;
-        if (v.s >= tr.len) v.s -= tr.len;
-        if (v.s < 0) v.s += tr.len;
+        v.s = ((v.s % tr.len) + tr.len) % tr.len;
         let g = Math.min(v.seg, tr.cum.length - 2);
         while (g < tr.cum.length - 2 && tr.cum[g + 1] < v.s) g++;
         while (g > 0 && tr.cum[g] > v.s) g--;
         v.seg = g;
         const P = tr.pts, a = 3 * g, b = a + 3;
-        const L = tr.cum[g + 1] - tr.cum[g] || 1, f = (v.s - tr.cum[g]) / L;
-        let dx = (P[b] - P[a]) / L, dz = (P[b + 2] - P[a + 2]) / L;
+        const Lg = tr.cum[g + 1] - tr.cum[g] || 1, f = (v.s - tr.cum[g]) / Lg;
+        let dx = (P[b] - P[a]) / Lg, dz = (P[b + 2] - P[a + 2]) / Lg;
         if (v.dir < 0) { dx = -dx; dz = -dz; }
         // drive on the right: right of the heading is (-dz, dx)
-        p.set(P[a] + (P[b] - P[a]) * f - dz * v.lane, P[a + 1] + (P[b + 1] - P[a + 1]) * f - 0.45, P[a + 2] + (P[b + 2] - P[a + 2]) * f + dx * v.lane);
+        p.set(P[a] + (P[b] - P[a]) * f - dz * v.lane, P[a + 1] + (P[b + 1] - P[a + 1]) * f + (v.y ?? -0.45), P[a + 2] + (P[b + 2] - P[a + 2]) * f + dx * v.lane);
         q.setFromAxisAngle(up, Math.atan2(-dx, -dz));
         mesh.setMatrixAt(k, m.compose(p, q, this._s));
       });
       mesh.instanceMatrix.needsUpdate = true;
-    };
-    step(set.cars, set.carMesh);
-    step(set.trucks, set.truckMesh);
+    }
   }
 
   update(dt) { for (const [, set] of this.sets) this.place(set, dt); }

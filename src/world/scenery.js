@@ -680,10 +680,11 @@ export class Scenery {
     this.buildBoats();
   }
 
+  /** boats: freighters and ferries on the sea, sailing boats on lakes and coasts; all of them move */
   buildBoats() {
     const rand = mulberry32(31);
     const t = this.world.terrain;
-    const mg = new Merger();
+    const ships = [];
     for (const { x: cx, z: cz, R, n } of this.world.def.boatAreas) {
       let boats = 0;
       for (let i = 0; i < 300 && boats < n; i++) {
@@ -693,26 +694,64 @@ export class Scenery {
         if (lvl !== null) y = lvl;
         else if (t.heightAt(x, z) < -3) y = 0;
         else continue;
-        const ry = rand() * Math.PI * 2;
-        const big = lvl === null && rand() < 0.3;
-        const m = new THREE.Matrix4().makeRotationY(ry).setPosition(x, y + 0.3, z);
-        if (big) { // small freighter
-          mg.add(new THREE.BoxGeometry(9, 4, 60), '#7d2f2a', m);
-          mg.add(new THREE.BoxGeometry(8, 5, 10).translate(0, 4.5, 22), '#f1f1f1', m);
-          mg.add(new THREE.BoxGeometry(7.5, 3, 34).translate(0, 3.2, -6), ['#2f6fa8', '#d07a2b', '#3c8c5a'][Math.floor(rand() * 3)], m);
-        } else {
-          mg.add(new THREE.BoxGeometry(2.4, 1.2, 8), '#f2efe6', m);
-          const sail = new THREE.ConeGeometry(2.2, 9, 3);
-          sail.scale(0.15, 1, 1);
-          sail.translate(0, 5.5, 0);
-          mg.add(sail, '#ffffff', m);
-        }
+        const sea = lvl === null;
+        const r = rand();
+        const kind = sea && r < 0.25 ? 'freighter' : sea && r < 0.4 ? 'ferry' : 'sail';
+        ships.push({
+          kind, x, z, y: y + 0.3, hdg: rand() * Math.PI * 2, cx, cz, R, lake: !sea,
+          speed: kind === 'freighter' ? 6 + rand() * 2 : kind === 'ferry' ? 9 + rand() * 3 : 2 + rand() * 1.5,
+          turn: 0, col: ['#2f6fa8', '#d07a2b', '#3c8c5a'][Math.floor(rand() * 3)],
+        });
         boats++;
       }
     }
-    const mesh = mg.mesh(this.mat);
-    mesh.name = 'boats';
-    this.group.add(mesh);
+    const B = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    const geo = (parts) => { const mg = new Merger(); for (const [g, c] of parts) mg.add(g, c); return mg.geometry(); };
+    const sail = new THREE.ConeGeometry(2.2, 9, 3).scale(0.15, 1, 1).translate(0, 5.5, 0);
+    const G = {
+      freighter: geo([[B(9, 4, 60), '#7d2f2a'], [B(9.05, 0.6, 60.05, 0, -1.4, 0), '#2b2f33'], [B(8, 5, 10, 0, 4.5, 22), '#f1f1f1'], [B(1.2, 3, 1.2, 0, 8.4, 24), '#2b2f33'], [B(7.5, 2.6, 10, 0, 3.3, -17), '#2f6fa8'], [B(7.5, 2.6, 10, 0, 3.3, -6), '#d07a2b'], [B(7.5, 2.6, 10, 0, 3.3, 5), '#3c8c5a']]),
+      ferry: geo([[B(11, 4, 52), '#f4f5f6'], [B(11.1, 0.8, 52.1, 0, -1.2, 0), '#1f4f8c'], [B(10, 4, 34, 0, 4, 2), '#f4f5f6'], [B(10.1, 1, 34.1, 0, 4.4, 2), '#26313b'], [B(2.4, 3, 2.4, 0, 7.5, 8), '#c8202b']]),
+      sail: geo([[B(2.4, 1.2, 8), '#f2efe6'], [sail, '#ffffff']]),
+    };
+    this.ships = [];
+    for (const kind of Object.keys(G)) {
+      const list = ships.filter((sh) => sh.kind === kind);
+      if (!list.length) continue;
+      const im = new THREE.InstancedMesh(G[kind], this.mat, list.length);
+      im.name = 'boats-' + kind;
+      im.castShadow = true;
+      if (kind === 'freighter') list.forEach((sh, k) => im.setColorAt(k, new THREE.Color('#ffffff')));
+      this.group.add(im);
+      this.ships.push({ list, mesh: im, kind });
+    }
+    this.moveShips(0);
+  }
+
+  /** ships sail straight on and turn away from shores and the edge of their area */
+  moveShips(dt) {
+    if (!this.ships) return;
+    const t = this.world.terrain;
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    const wet = (sh, x, z) => (sh.lake ? t.lakeLevelAt(x, z) !== null && t.heightAt(x, z) < sh.y - 1.5 : t.heightAt(x, z) < -4);
+    for (const { list, mesh } of this.ships) {
+      list.forEach((sh, k) => {
+        if (dt > 0) {
+          const fx = -Math.sin(sh.hdg), fz = -Math.cos(sh.hdg);
+          const look = sh.kind === 'sail' ? 40 : 160;
+          const ahead = wet(sh, sh.x + fx * look, sh.z + fz * look) && Math.hypot(sh.x + fx * look - sh.cx, sh.z + fz * look - sh.cz) < sh.R;
+          if (!ahead) sh.turn = sh.turn || (Math.random() < 0.5 ? -1 : 1);
+          else if (sh.turn && Math.random() < dt * 0.2) sh.turn = 0;
+          sh.hdg += sh.turn * dt * (sh.kind === 'sail' ? 0.25 : 0.06);
+          const v = ahead ? sh.speed : sh.speed * 0.3;
+          if (wet(sh, sh.x + fx * v * dt * 4, sh.z + fz * v * dt * 4)) { sh.x += fx * v * dt; sh.z += fz * v * dt; }
+        }
+        p.set(sh.x, sh.y, sh.z);
+        q.setFromAxisAngle(up, sh.hdg);
+        mesh.setMatrixAt(k, m.compose(p, q, one));
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
   }
 
   /** vertical speed of the air (m/s) from thermals under the cumulus clouds */
@@ -785,6 +824,8 @@ export class Scenery {
 
   update(dt, time, focus) {
     for (const r of this.rotors) this.spinRotors(r, time);
+    this._shipT = (this._shipT || 0) + dt;
+    if (this._shipT > 0.05) { this.moveShips(this._shipT); this._shipT = 0; }
     if (focus) {
       const above = Math.max(0, focus.y - this.world.terrain.heightAt(focus.x, focus.z)) * 0.6;
       for (const [, c] of this.cells) {

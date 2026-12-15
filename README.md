@@ -107,6 +107,10 @@ npm run build   # erzeugt dist/game.js
   An den großen Flughäfen führen Fluggastbrücken an die Türen der geparkten Jets; daneben stehen
   Gepäckwagen, Förderband-Lader, Tank- und Cateringwagen und Schlepper. Auf der Vorfeldstraße
   fahren Busse, Gepäckzüge, Tankwagen und Follow-me-Autos.
+- **Leben am Boden:** Autos und Lastwagen auf Autobahnen und Bundesstraßen, Züge auf den Bahnstrecken
+  (ICE, Regionalzüge, Güterzüge mit Lok), Binnenschiffe auf Rhein, Elbe, Main und den anderen großen
+  Flüssen, Frachter und Fähren auf Nord- und Ostsee, Segelboote auf Seen und an den Küsten. Alles fährt;
+  Fahrzeuge erscheinen in den Kacheln um das Flugzeug herum.
 - **Fahrwerk und Triebwerke im Detail:** Drehgestelle mit 4 oder 6 Rädern (747, 777, A350, A380) hängen
   in der Luft schräg; beim Aufsetzen berühren zuerst die hinteren Räder, dann klappt das Gestell flach
   auf die Piste. Federbeine federn ein, das Bugrad lenkt sichtbar mit, beim Aufsetzen auf Asphalt
