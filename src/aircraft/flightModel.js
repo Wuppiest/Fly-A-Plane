@@ -49,6 +49,8 @@ export function airDensity(alt) {
   return 1.225 * Math.pow(Math.max(0.2, 1 - 2.2558e-5 * alt), 4.2559);
 }
 
+const FLOAT_WATER = { roll: 0.07, brake: 0.05, lat: 0.3, bumps: 0 };
+
 export class FlightModel {
   constructor(spec, world) {
     this.spec = spec;
@@ -570,8 +572,8 @@ export class FlightModel {
       const pen = g.h - wy;
       wh.wasContact = wh.contact;
       if (pen <= 0) { wh.contact = false; wh.compression = 0; continue; }
-      // the hull takes over on water (ditching); in arcade mode the wheels simply roll on it
-      if (g.type === 'water' && !this.arcade) { wh.contact = false; wh.compression = 0; continue; }
+      // the hull takes over on water (ditching); floats and arcade mode ride on it
+      if (g.type === 'water' && !this.arcade && !sp.gear.floats) { wh.contact = false; wh.compression = 0; continue; }
       wh.contact = true;
       anyContact = true;
       surfaceType = g.type;
@@ -599,7 +601,8 @@ export class FlightModel {
       _wf.addScaledVector(n, -_wf.dot(n)).normalize();
       _ws.crossVectors(_wf, n).normalize();
       const vf = _pv.dot(_wf), vs = _pv.dot(_ws);
-      const ph = g.phys;
+      // floats on water: little drag once on the step, strong sideways grip of the keels
+      const ph = g.type === 'water' && sp.gear.floats ? FLOAT_WATER : g.phys;
       const brake = wh.brake ? Math.max(c.brake, c.parkingBrake ? 1 : 0) : 0;
       const muLong = ph.roll + brake * ph.brake;
       const ramp = brake > 0 ? 0.08 : 0.4;

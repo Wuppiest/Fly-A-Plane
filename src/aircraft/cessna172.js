@@ -60,7 +60,7 @@ const COLORS = {
   tire: '#222222', prop: '#2b2b2b', chrome: '#c9cdd2', black: '#151515', red: '#c0392b',
 };
 
-export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
+export function buildCessnaModel({ interior = true, livery = 0, floats = false } = {}) {
   const root = new THREE.Group();
   root.name = 'c172';
   const parts = {};
@@ -177,22 +177,58 @@ export function buildCessnaModel({ interior = true, livery = 0 } = {}) {
   box(root, 0.08, 0.02, 0.06, COLORS.metal, 0.9, 1.085, -0.05);
 
   // ---------------- landing gear ----------------
-  for (const s of [-1, 1]) {
+  if (floats) buildFloats(root, parts, stripeCol);
+  else for (const s of [-1, 1]) {
     beam(root, [s * 0.5, -0.6, 0.45], [s * 1.2, -1.0, 0.45], 0.05, 0.09, COLORS.metal);
     parts.wheels = parts.wheels || [];
     parts.wheels.push({ name: s < 0 ? 'left' : 'right', r: 0.25, group: wheel(root, 0.25, 0.14, s * 1.25, -1.0, 0.45, COLORS.tire, COLORS.metal) });
     const pant = add(root, new THREE.SphereGeometry(1, 8, 5), stripeCol === COLORS.stripe ? COLORS.white : COLORS.white, s * 1.25, -0.93, 0.42);
     pant.scale.set(0.12, 0.2, 0.55);
   }
-  add(root, new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), COLORS.chrome, 0, -0.78, -1.75);
-  parts.wheels.push({ name: 'nose', r: 0.2, group: wheel(root, 0.2, 0.12, 0, -1.05, -1.75, COLORS.tire, COLORS.metal) });
-  const npant = add(root, new THREE.SphereGeometry(1, 8, 5), COLORS.white, 0, -0.98, -1.77);
-  npant.scale.set(0.1, 0.17, 0.42);
+  if (!floats) {
+    add(root, new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), COLORS.chrome, 0, -0.78, -1.75);
+    parts.wheels.push({ name: 'nose', r: 0.2, group: wheel(root, 0.2, 0.12, 0, -1.05, -1.75, COLORS.tire, COLORS.metal) });
+    const npant = add(root, new THREE.SphereGeometry(1, 8, 5), COLORS.white, 0, -0.98, -1.77);
+    npant.scale.set(0.1, 0.17, 0.42);
+  }
 
   // ---------------- cockpit ----------------
   if (interior) buildInterior(root, parts);
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return { root, parts };
+}
+
+/** amphibious floats: two pontoons on struts, small wheels in their keels */
+const FLOAT_X = 1.3, FLOAT_Y = -1.32; // centre line of the pontoons (top ~ -1.1, keel ~ -1.62)
+function buildFloats(root, parts, stripeCol) {
+  parts.wheels = [];
+  const prof = (z) => {
+    // half width, top, keel of the pontoon at z (bow -2.9 .. stern 3.3, step at 0.55)
+    const bow = Math.min(1, (z + 2.9) / 1.4), stern = Math.min(1, (3.3 - z) / 2.0);
+    const hw = 0.06 + 0.22 * Math.sqrt(Math.max(0, Math.min(bow, 1))) * (z > 0.55 ? 0.6 + 0.4 * stern : 1);
+    const top = FLOAT_Y + 0.22 - 0.1 * (1 - Math.min(bow, 1)) * 0;
+    const keel = z < -1.5 ? FLOAT_Y - 0.3 + 0.32 * ((-1.5 - z) / 1.4) ** 1.6 : z < 0.55 ? FLOAT_Y - 0.3 : FLOAT_Y - 0.3 + 0.24 * ((z - 0.55) / 2.75);
+    return { hw, top, keel };
+  };
+  for (const s of [-1, 1]) {
+    const rings = [];
+    for (const z of [-2.9, -2.75, -2.5, -2.1, -1.5, -0.6, 0.55, 0.56, 1.5, 2.4, 3.3]) {
+      const p = prof(z), x = s * FLOAT_X;
+      const mid = (p.top + p.keel) / 2;
+      rings.push([[x - p.hw, p.top, z], [x + p.hw, p.top, z], [x + p.hw * 1.05, mid, z], [x + p.hw * 0.35, p.keel, z], [x - p.hw * 0.35, p.keel, z], [x - p.hw * 1.05, mid, z]]);
+    }
+    add(root, paintByNormal(loft(rings, { capStart: true, capEnd: true }), (n) => (n.y > 0.6 ? stripeCol : n.y < -0.3 ? '#3b4148' : COLORS.white)), vcMat);
+    // struts (two V pairs up to the fuselage)
+    for (const z of [-1.2, 0.9]) {
+      beam(root, [s * FLOAT_X, FLOAT_Y + 0.2, z], [s * 0.5, -0.58, z + 0.05], 0.03, 0.05, COLORS.metal);
+      beam(root, [s * FLOAT_X, FLOAT_Y + 0.2, z], [s * 0.55, -0.58, z + 0.55], 0.025, 0.04, COLORS.metal);
+    }
+    beam(root, [s * FLOAT_X, FLOAT_Y + 0.2, -1.2], [-s * FLOAT_X * 0.2, FLOAT_Y + 0.25, -0.9], 0.02, 0.03, COLORS.metal); // spreader bar
+    // retractable-looking wheels in the keel (amphibian) and a water rudder
+    parts.wheels.push({ name: s < 0 ? 'left' : 'right', r: 0.16, group: wheel(root, 0.16, 0.1, s * FLOAT_X, FLOAT_Y - 0.26, 0.12, COLORS.tire, COLORS.metal) });
+    parts.wheels.push({ name: s < 0 ? 'lbow' : 'rbow', r: 0.12, group: wheel(root, 0.12, 0.08, s * FLOAT_X, FLOAT_Y - 0.22, -1.9, COLORS.tire, COLORS.metal) });
+    box(root, 0.02, 0.22, 0.16, '#3b4148', s * FLOAT_X, FLOAT_Y - 0.12, 3.38);
+  }
 }
 
 function buildInterior(root, parts) {
@@ -297,6 +333,34 @@ function buildInterior(root, parts) {
 }
 
 /** cheap single-mesh version for parked aircraft */
+export const CESSNA_FLOATS = {
+  ...CESSNA_172,
+  id: 'c172f',
+  name: 'Cessna 172 Wasserflugzeug',
+  short: 'C172 FLOAT',
+  build: (o) => buildCessnaModel({ ...o, floats: true }),
+  mass: 1160,
+  inertia: [2050, 3000, 1500],
+  chaseDist: 14,
+  aero: { ...CESSNA_172.aero, CD0: 0.042, Cnb: 0.11 },
+  gear: {
+    retractable: false, restHeight: 1.67, maxImpact: 4.3, maxCompression: 0.35,
+    floats: true, // contact on water as well as on runways (amphibian)
+    wheels: [
+      { name: 'lbow', pos: [-FLOAT_X, -1.66, -1.9], k: 30000, c: 3600, steer: 0, brake: false },
+      { name: 'rbow', pos: [FLOAT_X, -1.66, -1.9], k: 30000, c: 3600, steer: 0, brake: false },
+      { name: 'left', main: true, pos: [-FLOAT_X, -1.74, 0.12], k: 52000, c: 6000, steer: 14 * D, brake: true },
+      { name: 'right', main: true, pos: [FLOAT_X, -1.74, 0.12], k: 52000, c: 6000, steer: 14 * D, brake: true },
+    ],
+  },
+  crashPoints: [
+    ...CESSNA_172.crashPoints.filter((p) => !/Bauchlandung/.test(p.label)),
+    { pos: [-FLOAT_X, -1.36, 2.8], label: 'Schwimmer aufgesetzt', skid: true },
+    { pos: [FLOAT_X, -1.36, 2.8], label: 'Schwimmer aufgesetzt', skid: true },
+  ],
+  efbFooter: 'Starten und Landen auf Seen und Pisten · F Klappen · Q/E lenken (Wasserruder)',
+};
+
 export function buildParkedCessna(livery = 0) {
   const { root, parts } = buildCessnaModel({ interior: false, livery });
   parts.propDisc.visible = false;

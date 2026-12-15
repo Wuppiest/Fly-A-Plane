@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World } from './world/world.js';
 import { PlayerAircraft } from './aircraft/player.js';
-import { CESSNA_172, buildParkedCessna } from './aircraft/cessna172.js';
+import { CESSNA_172, CESSNA_FLOATS, buildParkedCessna } from './aircraft/cessna172.js';
 import { PIPER_CUB, buildParkedCub } from './aircraft/cub.js';
 import { RAPTOR } from './aircraft/raptor.js';
 import { A320 } from './aircraft/a320.js';
@@ -30,6 +30,7 @@ import { Toolbar } from './toolbar.js';
 
 export const AIRCRAFT = [
   { id: 'c172', name: 'Cessna 172 Skyhawk', spec: CESSNA_172, available: true, info: 'Schulflugzeug · festes Fahrwerk · 124 kt' },
+  { id: 'c172f', name: 'Cessna 172 Wasserflugzeug', spec: CESSNA_FLOATS, available: true, info: 'Amphibie · startet auf Seen und Pisten' },
   { id: 'cub', name: 'Piper J-3 Cub', spec: PIPER_CUB, available: true, info: 'Spornrad-Klassiker · 65 PS · 70 kt' },
   { id: 'baron', name: 'Beechcraft Baron 58', available: false, info: 'Zweimot · Einziehfahrwerk · bald verfügbar' },
   { id: 'f22', name: 'F-22 Raptor', spec: RAPTOR, available: true, info: 'Kampfjet · Nachbrenner · Schubvektor' },

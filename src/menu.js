@@ -230,6 +230,7 @@ function worldIcon(id) {
 export function planeIcon(id) {
   const shapes = {
     c172: '<path d="M8 30h48M30 30l-4-14h8l-4 14M30 30v20M22 50h16" />',
+    c172f: '<path d="M8 24h48M30 24l-4-12h8l-4 12M30 24v18M22 42h16M14 50h36M24 42v8M36 42v8" />',
     cub: '<path d="M10 28h44M32 28v22M24 50h16M32 14v14" />',
     baron: '<path d="M6 30h52M18 26v8M46 26v8M32 18v32M24 50h16" />',
     jet: '<path d="M32 8v44M12 36l20-10 20 10M24 52h16" />',
