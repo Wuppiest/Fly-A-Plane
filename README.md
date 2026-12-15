@@ -67,6 +67,18 @@ npm run build   # erzeugt dist/game.js
 - **Lockheed C-130 Hercules** (inspiriert): Transporter mit hohem Flügel, vier Turboprops mit drehenden
   Vierblatt-Propellern, Hauptfahrwerk in seitlichen Gondeln am Rumpf, hohes Seitenleitwerk. Kurzstart:
   Abheben nach knapp 1000 m mit ABHEBEN-Klappen, Anflug mit ca. 115–120 kt und LANDEN-Klappen.
+- **Cessna 172 Wasserflugzeug**: die Cessna auf Amphibien-Schwimmern. Startet und landet auf Seen
+  (z. B. Bodensee) und auf Pisten. Q/E lenken auf dem Wasser (Wasserruder). Abheben auf dem Wasser
+  dauert länger (ca. 70 kt).
+- **Beechcraft Baron 58** (inspiriert): zweimotoriges Reiseflugzeug mit Tiefdecker-Flügel, zwei
+  Dreiblatt-Propellern und Einziehfahrwerk (G). Abheben bei ca. 85 kt, Reiseflug bis ca. 200 kt,
+  Anflug mit ca. 95 kt. Grüne/rote Fahrwerkslampen im Panel (GEAR DN / GEAR).
+- **Segelflugzeug** (Standardklasse, inspiriert): ohne Motor. **Windenstart:** auf der Piste Leertaste
+  geben, das Seil zieht, dann mit S steil steigen; in ca. 400 m klinkt das Seil aus (oder vorher mit
+  Shift auf 0 %). **Thermik:** unter jeder Quellwolke (Wetter Heiter/Wolkig, 9–19 Uhr) steigt die Luft
+  mit 1,5–4 m/s; eng kreisen hält dich oben. Variometer mit Piepton (je schneller, desto stärker das
+  Steigen), Wollfaden auf der Haube zeigt Schiebeflug. **R** fährt die Bremsklappen aus (für den
+  Landeanflug). Gleitzahl ca. 1:34 bei 55 kt.
 - **Zwei Karten** (Auswahl unter Freeflight → Karte): **Festland** (Deutschland und Nachbarländer) und
   **Insel** (die 32 × 32 km große Ferieninsel mit 5 Flugplätzen). Das Tutorial spielt auf dem Festland.
 - **Festland** im Maßstab 1:4 (232 × 232 km Spielwelt) mit echter Küste, Seen und Flüssen
@@ -97,7 +109,7 @@ npm run build   # erzeugt dist/game.js
 | Q / E | Seitenruder links / rechts |
 | Leertaste / Shift | Mehr / weniger Schub (Jet: über 85 % Nachbrenner) |
 | F | Klappen: Fliegen → Abheben → Landen (die Cub hat keine) |
-| G | Fahrwerk ein-/ausfahren (alle Jets und die C-130; Cessna und Cub fest) |
+| G | Fahrwerk ein-/ausfahren (alle Jets, C-130 und Baron; Cessna, Cub und Segler fest) |
 | B (halten) | Radbremse |
 | P | Parkbremse |
 | Pfeil ↑ / ↓ | Trimmung |

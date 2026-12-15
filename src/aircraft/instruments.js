@@ -172,6 +172,29 @@ function buildVsi() {
   return d;
 }
 
+/** glider variometer: ±5 m/s, green above zero, red below */
+function buildVario() {
+  const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true });
+  const ang = (ms) => 270 + clamp(ms / 5, -1, 1) * 165;
+  d.bakeStatic((ctx) => {
+    face(ctx, S);
+    arc(ctx, C, C, 114, ang(0), ang(5), 9, '#2fb24c');
+    arc(ctx, C, C, 114, ang(-5), ang(0), 9, '#c8402f');
+    for (let v = -5; v <= 5; v += 0.5) tick(ctx, C, C, v % 1 ? 104 : 94, 120, ang(v), v % 1 ? 2 : 4);
+    for (let v = -4; v <= 4; v += 2) { const [x, y] = polar(C, C, 76, ang(v)); label(ctx, String(Math.abs(v)), x, y, 22); }
+    label(ctx, 'STEIGEN', C + 10, C - 30, 12, '#9fe0a8');
+    label(ctx, 'SINKEN', C + 10, C + 32, 12, '#f0a39a');
+    label(ctx, 'm/s', C + 30, C, 13, '#ddd');
+  });
+  d.update = (st) => {
+    const ctx = d.begin();
+    needle(ctx, C, C, ang(st.vsLag / 196.85), 112, 9);
+    hub(ctx, C, C);
+    d.end();
+  };
+  return d;
+}
+
 function buildAttitude() {
   const d = new CanvasDisplay(S, S, 0.086, 0.086, { round: true, emissive: 0.6 });
   const ppd = 3.2;
@@ -365,6 +388,11 @@ function buildAnnunciator(spec) {
     { t: 'LOW FUEL', col: '#ffb020', on: (st, fm) => fm.fuel.left + fm.fuel.right < spec.fuel.capacity * 0.15 },
     { t: 'STALL', col: '#ff3b30', on: (st) => st.stall },
   ];
+  if (spec.gear.retractable) {
+    cells.push({ t: 'GEAR DN', col: '#34c759', on: (st, fm) => fm.gearPos > 0.99 });
+    cells.push({ t: 'GEAR', col: '#ff3b30', on: (st, fm) => fm.gearMoving || (fm.gearPos < 0.99 && st.aglFt < 500 && fm.controls.throttle < 0.3) });
+  }
+  const cw = (W - 12) / cells.length;
   let last = '';
   d.update = (st, fm) => {
     const states = cells.map((c) => c.on(st, fm));
@@ -374,10 +402,10 @@ function buildAnnunciator(spec) {
     const ctx = d.ctx;
     ctx.fillStyle = '#0d0d0d'; ctx.fillRect(0, 0, W, H);
     cells.forEach((c, i) => {
-      const x = 6 + i * 126;
+      const x = 6 + i * cw;
       ctx.fillStyle = states[i] ? c.col : '#2a2a2a';
-      ctx.fillRect(x, 8, 118, H - 16);
-      label(ctx, c.t, x + 59, H / 2 + 1, 22, states[i] ? '#111' : '#5a5a5a');
+      ctx.fillRect(x, 8, cw - 8, H - 16);
+      label(ctx, c.t, x + (cw - 8) / 2, H / 2 + 1, cells.length > 4 ? 17 : 22, states[i] ? '#111' : '#5a5a5a');
     });
     d.end();
   };
@@ -613,6 +641,7 @@ export class InstrumentPanel {
     if (spec.panel === 'cub') this.layoutCub(spec, world, mapImage);
     else if (spec.panel === 'jet') layoutJet(this, spec, world, mapImage);
     else if (spec.panel === 'airbus') layoutAirbus(this, spec, world, mapImage);
+    else if (spec.panel === 'glider') this.layoutGlider(spec, world, mapImage);
     else this.layoutC172(spec, world, mapImage);
   }
 
@@ -741,6 +770,29 @@ export class InstrumentPanel {
     this.gps = gps;
     // EFB tablet clamped to the upper left windshield frame
     this.placeEfb([-0.24, 0.63, -0.5], [0.15, 0.36], 0.8);
+  }
+
+  layoutGlider(spec, world, mapImage) {
+    const pz = -1.75; // front face of the instrument pod
+    this.placeRound(buildAsi(spec.vspeeds, spec.asi), -0.15, 0.12, 0.055, pz);
+    this.placeRound(buildVario(), 0, 0.12, 0.055, pz);
+    this.placeRound(buildAlt(), 0.15, 0.12, 0.055, pz);
+    this.placeCompass(0, 0.28, -1.765);
+    // handheld GPS on the left cockpit wall, EFB tablet on the right
+    const m = new THREE.Group();
+    m.position.set(-0.23, 0.06, -1.45);
+    m.rotation.set(-0.55, 0.6, 0, 'YXZ');
+    this.cp.add(m);
+    const gps = buildGps(world, mapImage);
+    gps.mesh.scale.setScalar(0.6);
+    gps.mesh.position.z = 0.0005;
+    m.add(gps.mesh);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.092, 0.024), new THREE.MeshLambertMaterial({ color: '#2a2c30' }));
+    body.position.z = -0.0125;
+    m.add(body);
+    this.list.push(gps);
+    this.gps = gps;
+    this.placeEfb([0.22, 0.06, -1.42], [-0.55, -0.6], 0.75);
   }
 
   update(fm, dt) {

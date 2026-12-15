@@ -155,6 +155,10 @@ export class FlightModel {
       this.spool = Math.min(1, throttle / E.milAt);
       this.ab = 0;
       this.rpm = E.idleN + (100 - E.idleN) * this.spool;
+    } else if (E.type === 'winch') {
+      this.rpm = 0;
+      this.winch = onGround ? 'ready' : 'off';
+      this.controls.throttle = 0;
     } else {
       this.rpm = throttle > 0 || !onGround ? E.idleRpm + throttle * 1500 : E.idleRpm;
     }
@@ -243,6 +247,22 @@ export class FlightModel {
         thrust = -0.004 * qd * A.S;
       }
       qTail = qd;
+    } else if (E.type === 'winch') {
+      // winch launch: throttle up on the ground hooks on and the cable pulls,
+      // holding about the launch speed; it lets go at the top, or when the
+      // pilot pulls the release (throttle back to zero once airborne)
+      const agl = this.state.aglM ?? 0;
+      if (this.winch === 'ready' && c.throttle > 0.4 && this.state.onGround) {
+        this.winch = 'on';
+        this.events.push({ type: 'ap', text: 'Seil straff – die Winde zieht!', color: '#9ff0b5' });
+      }
+      if (this.winch === 'on' && (agl > E.winchTopAgl || (!this.state.onGround && agl > 15 && c.throttle < 0.05) || this.crashed)) {
+        this.winch = 'off';
+        this.events.push({ type: 'ap', text: 'Seil ausgeklinkt – such dir Thermik unter den Wolken!', color: '#9ff0b5' });
+      }
+      thrust = this.winch === 'on' ? clamp(E.winchForce * (1 - (V - E.winchV) / 8), 0, E.winchForce * 1.3) : 0;
+      this.rpm = 0;
+      qTail = qd;
     } else {
       const thr = this.engineRunning ? c.throttle : 0;
       const targetRpm = this.engineRunning
@@ -291,6 +311,7 @@ export class FlightModel {
       const want = ground ? 1 : this.speedbrake && !prot ? (onGnd ? 1 : sp.speedbrakeMax ?? 0.85) : 0;
       this.spoilers = (this.spoilers || 0) + clamp(want - (this.spoilers || 0), -dt * 1.2, dt * 3);
       if (sp.groundSpoilers) CL *= 1 - (onGnd ? 0.6 : 0.12) * this.spoilers;
+      if (sp.airbrakeLift) CL *= 1 - sp.airbrakeLift * this.spoilers;
     }
     const stalled = alpha > aStall;
     const CLwing = CL;
@@ -426,7 +447,7 @@ export class FlightModel {
         const floor = c.throttle > 0.7 ? Math.min(this._gammaHold, 0) : -20 * RAD;
         const tgt = Math.max(floor, this._gammaHold - Math.max(0, vMin - V) * 0.06);
         const flare = apOn && this.ap.phase === 'FLARE'; // autoland: a brisker pitch loop for the flare
-        qCmd = F ? clamp((tgt - gamma) * 0.8, -6 * RAD, 6 * RAD) : clamp((tgt - gamma) * (flare ? 1.3 : 0.5), (flare ? -8 : -4) * RAD, (flare ? 8 : 4) * RAD);
+        qCmd = F ? clamp((tgt - gamma) * 0.8, -6 * RAD, 6 * RAD) : clamp((tgt - gamma) * (flare ? (A.flareGain || 1.3) : 0.5), (flare ? -8 : -4) * RAD, (flare ? 8 : 4) * RAD);
         if (inverted) qCmd = -qCmd; // upside down, "nose up" points at the ground
       } else if (F) qCmd = 0; // steep or inverted: hold the attitude
       if (qCmd !== null) {

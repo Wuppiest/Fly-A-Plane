@@ -34,7 +34,7 @@ export function apProfile(spec) {
     rollRate: (airliner ? 5 : jet ? 15 : 8) * RAD,
     vsDefault: airliner ? 1800 : jet ? 3000 : spec.id === 'cub' ? 400 : 700,
     vsMax: airliner ? 4000 : jet ? 12000 : spec.id === 'cub' ? 700 : 1200,
-    flareFt: airliner ? 50 : jet ? 45 : 28,
+    flareFt: spec.flareFt || (airliner ? 50 : jet ? 45 : 28),
     vapp: Math.round(vapp),
     cruise: Math.round(airliner ? 250 : jet ? 350 : spec.id === 'cub' ? 65 : 105),
     // jets: no afterburner from the autothrottle
@@ -227,7 +227,7 @@ export class Autopilot {
       tgt = clamp(tgt, vMin, vs.vno);
       if (this.phase === 'FLARE') {
         // retard: idle in the flare
-        c.throttle = Math.max(0, c.throttle - dt * 0.6);
+        if (st.aglFt < (fm.spec.retardFt || 1e9)) c.throttle = Math.max(0, c.throttle - dt * 0.6);
         this._thrI = c.throttle;
       } else {
         const err = tgt - (st.iasKt + this._iasRate * 4);
@@ -318,7 +318,7 @@ export class Autopilot {
           if (this.phase === 'G/S' && agl > 0 && (agl < this.prof.flareFt || st.aglM < -fm.vel.y * 2.2)) { this.phase = 'FLARE'; this.msg('FLARE', '#9ff0b5'); }
           if (this.phase === 'FLARE') {
             const h = Math.max(0, st.aglM);
-            vsT = -(0.4 + h * 0.2);
+            vsT = -(0.4 + h * (fm.spec.flareK || 0.2));
             // keep the wings level and straight on the centre line
             bank = clamp(bank, -5 * RAD, 5 * RAD);
           }

@@ -268,7 +268,7 @@ export class Damage {
     const ail = w.map((x) => clamp(1 - x.lost / 0.3, 0, 1) * (0.6 + 0.4 * x.hp));
     const hs = (this.hstab[0] + this.hstab[1]) / 2;
     const engF = this.eng.map((en) => (en.failed ? 0 : 0.55 + 0.45 * en.hp));
-    const thrust = this.spec.engine.type === 'jet' ? engF.reduce((a, b) => a + b, 0) / this.nEng : this.prop > 0 ? engF[0] : 0;
+    const thrust = this.spec.engine.type === 'jet' || this.nEng > 1 ? engF.reduce((a, b) => a + b, 0) / this.nEng : this.prop > 0 ? engF[0] : 0;
     // yaw from asymmetric thrust (right engine pushing -> nose left)
     let yawArm = 0;
     if (this.engX.length > 1) yawArm = -this.engX.reduce((a, x, i) => a + x * engF[i], 0) / this.nEng;

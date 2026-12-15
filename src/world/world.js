@@ -118,14 +118,17 @@ export class World {
     const t = this.time;
     const gust = w.speed > 0 ? (Math.sin(t * 0.7) * 0.5 + Math.sin(t * 1.9 + 1.3) * 0.3 + Math.sin(t * 4.3) * 0.2) * w.speed * 0.25 : 0;
     // wind weakens close to the ground (boundary layer)
-    let factor = 1;
+    let factor = 1, thermal = 0;
     if (pos) {
       const agl = Math.max(0, pos.y - Math.max(0, this.terrain.heightAt(pos.x, pos.z)));
       factor = 0.55 + 0.45 * Math.min(1, agl / 300);
+      // thermals: weak close to the ground, full strength from ~250 m up to the cloud base
+      if (agl > 20 && this.scenery && this.scenery.thermalAt) thermal = this.scenery.thermalAt(pos.x, pos.y, pos.z, this.env ? this.env.hour : 13) * Math.min(1, agl / 250);
     }
     const s = (w.speed + gust) * factor;
     out.set(Math.sin(toward) * s, 0, -Math.cos(toward) * s);
     if (w.speed > 0 && pos) out.y = Math.sin(t * 1.3 + pos.x * 0.002) * 0.25 * w.speed * 0.1;
+    out.y += thermal;
     // turbulence: bumps that change with time and place (stronger with wind, weaker very low)
     const tb = this.env ? this.env.turb : 0;
     if (tb > 0 && pos) {

@@ -105,11 +105,16 @@ export class AudioEngine {
         this.propGain.gain.setTargetAtTime(run ? 0.07 + 0.11 * n : 0, t, 0.15);
         this.whineGain.gain.setTargetAtTime(run ? 0.015 + 0.02 * n : 0, t, 0.15);
       }
+    } else if (fm.spec.engine.type === 'winch') {
+      // no engine: silence, plus the variometer's climb beeps
+      for (const g of [this.engGain, this.propGain, this.engNoiseGain, this.whineGain, this.abGain]) g.gain.setTargetAtTime(0, t, 0.1);
+      this.updateVario(fm, t);
     } else {
       this.whineGain.gain.setTargetAtTime(0, t, 0.1);
       this.abGain.gain.setTargetAtTime(0, t, 0.1);
       this.updatePiston(fm, t, rpm, run);
     }
+    if (fm.spec.engine.type !== 'winch' && this.varioGain) this.varioGain.gain.setTargetAtTime(0, t, 0.05);
     const v = st.tas || 0;
     this.windFilter.frequency.setTargetAtTime(400 + v * 18, t, 0.1);
     this.windGain.gain.setTargetAtTime(fm.crashed ? 0 : Math.min(0.32, (v / 60) ** 2 * 0.16), t, 0.1);
@@ -117,6 +122,27 @@ export class AudioEngine {
     this.rumbleGain.gain.setTargetAtTime(rumble, t, 0.05);
     this.hornGain.gain.setTargetAtTime(st.stall && !fm.crashed ? 0.11 : 0, t, 0.03);
     this.flapGain.gain.setTargetAtTime(fm.flapsMoving ? 0.03 : 0, t, 0.05);
+  }
+
+  /** glider variometer: beeps faster and higher the stronger the climb, a low tone in strong sink */
+  updateVario(fm, t) {
+    const ctx = this.ctx;
+    if (!this.varioOsc) {
+      this.varioOsc = ctx.createOscillator(); this.varioOsc.type = 'sine';
+      this.varioGain = ctx.createGain(); this.varioGain.gain.value = 0;
+      this.varioOsc.connect(this.varioGain); this.varioGain.connect(this.master); this.varioOsc.start();
+    }
+    const st = fm.state, v = st.onGround || fm.crashed ? 0 : (st.vsLag ?? st.vsFpm) / 196.85; // m/s
+    let on = false;
+    if (v > 0.2) {
+      const period = Math.max(0.12, 0.6 - v * 0.1);
+      on = (t % period) < period * 0.55;
+      this.varioOsc.frequency.setTargetAtTime(600 + v * 120, t, 0.03);
+    } else if (v < -2.5) {
+      on = true;
+      this.varioOsc.frequency.setTargetAtTime(260, t, 0.1);
+    }
+    this.varioGain.gain.setTargetAtTime(on ? 0.05 : 0, t, 0.01);
   }
 
   updatePiston(fm, t, rpm, run) {

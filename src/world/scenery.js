@@ -714,7 +714,28 @@ export class Scenery {
     this.group.add(mesh);
   }
 
+  /** vertical speed of the air (m/s) from thermals under the cumulus clouds */
+  thermalAt(x, y, z, hour = 13) {
+    const th = this.thermals;
+    if (!th || !th.length || hour < 9 || hour > 19) return 0;
+    const day = Math.min(1, (hour - 9) / 2, (19 - hour) / 2);
+    const lx = x - Math.round(x / CLOUD_TILE) * CLOUD_TILE, lz = z - Math.round(z / CLOUD_TILE) * CLOUD_TILE;
+    let w = 0;
+    for (const t of th) {
+      const dx = lx - t.x, dz = lz - t.z;
+      const d2 = dx * dx + dz * dz, R2 = t.r * t.r * 4;
+      if (d2 > R2) continue;
+      if (y > t.top) continue;
+      const k = d2 / (t.r * t.r);
+      // core of rising air with a ring of sinking air around it
+      const v = t.w * Math.exp(-k) - 0.6 * Math.exp(-((Math.sqrt(k) - 1.6) ** 2) * 3);
+      w += v * Math.min(1, (t.top - y) / 150) * day;
+    }
+    return w;
+  }
+
   buildClouds(coverage = 'few', seed = 5, baseAlt = null) {
+    this.thermals = [];
     for (const m of this.cloudMeshes) this.group.remove(m);
     if (this.cloudGeo) this.cloudGeo.dispose();
     this.cloudMeshes = [];
@@ -724,11 +745,14 @@ export class Scenery {
     if (!count) return;
     const base = baseAlt ?? (coverage === 'few' ? 1500 : 1050);
     const m = new Merger();
+    this.thermals = [];
     for (let i = 0; i < count; i++) {
       const cx = (rand() - 0.5) * CLOUD_TILE * 0.94, cz = (rand() - 0.5) * CLOUD_TILE * 0.94;
       const cy = base + rand() * 500;
       const blobs = 4 + Math.floor(rand() * 5);
       const size = 120 + rand() * 220;
+      // every cumulus sits on top of a thermal (rising air from the ground to the cloud base)
+      this.thermals.push({ x: cx, z: cz, top: cy, r: 160 + size * 0.9, w: 1.4 + size / 110 });
       for (let b = 0; b < blobs; b++) {
         const sx = size * (0.6 + rand() * 0.6);
         const sy = sx * (0.42 + rand() * 0.2);

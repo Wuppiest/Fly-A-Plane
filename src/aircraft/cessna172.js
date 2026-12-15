@@ -54,7 +54,7 @@ export const CESSNA_172 = {
   vspeeds: { vs0: 40, vs1: 48, vr: 55, vx: 62, vy: 74, vfe: 85, vno: 129, vne: 163 },
 };
 
-const COLORS = {
+export const COLORS = {
   white: '#f4f3ee', stripe: '#c4473a', stripe2: '#2f5d8a', interior: '#cdc4b3', interiorDark: '#8f8778',
   panel: '#3a3d43', glare: '#24262a', seat: '#56707e', carpet: '#4d4946', metal: '#a9aeb4',
   tire: '#222222', prop: '#2b2b2b', chrome: '#c9cdd2', black: '#151515', red: '#c0392b',
@@ -231,7 +231,7 @@ function buildFloats(root, parts, stripeCol) {
   }
 }
 
-function buildInterior(root, parts) {
+export function buildInterior(root, parts) {
   const cp = new THREE.Group();
   cp.name = 'cockpit';
   cp.userData.noBake = true;

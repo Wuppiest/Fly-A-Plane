@@ -79,11 +79,12 @@ export class ChaseHud {
     const vs = Math.round((st.vsFpm || 0) / 10) * 10;
     this.set('vs', `${vs > 0 ? '▲' : vs < 0 ? '▼' : '●'} ${Math.abs(vs).toLocaleString('de-DE')} ft/min`);
     this.set('agl', !st.onGround && st.aglFt < 2500 ? `Boden ${Math.round(st.aglFt)} ft` : '');
-    this.set('mach', jet ? `Mach ${(st.mach || 0).toFixed(2)}` : `${Math.round(fm.rpm)} U/min`);
+    const winch = sp.engine.type === 'winch';
+    this.set('mach', jet ? `Mach ${(st.mach || 0).toFixed(2)}` : winch ? `Vario ${((st.vsLag || 0) / 196.85).toFixed(1)} m/s` : `${Math.round(fm.rpm)} U/min`);
     this.set('gload', `${(st.gLoad || 1).toFixed(1)} g · α ${Math.round((st.alpha || 0) * 57.3)}°`);
     // engine
     const thr = Math.round(c.throttle * 100);
-    this.set('thr', `${thr} %`);
+    this.set('thr', winch ? (fm.winch === 'on' ? 'Seil' : fm.winch === 'ready' ? 'Winde bereit' : '–') : `${thr} %`);
     this.k.thrBar.style.width = `${thr}%`;
     this.k.thrBar.classList.toggle('ab', jet && fm.ab > 0.05);
     this.set('eng', !fm.engineRunning ? 'MOTOR AUS' : jet && fm.ab > 0.05 ? 'NACHBRENNER' : '');
